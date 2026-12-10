@@ -9,7 +9,7 @@ name: epic-airport-proxy
 
 services:
   epic-airport-proxy:
-    image: metacubex/mihomo:latest
+    image: metacubex/mihomo:v1.19.34
     container_name: epic-airport-proxy
     restart: unless-stopped
     volumes:

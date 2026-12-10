@@ -555,11 +555,11 @@ def _apply_openai_compatible_patch():
 
     默认使用 SiliconFlow：
     - Base URL: https://api.siliconflow.cn/v1
-    - API Key 获取地址: https://cloud.siliconflow.cn/i/OVI2n57p
+    - API Key 获取地址: https://cloud.siliconflow.cn/
     - 视觉和文本模型均通过 /v1/chat/completions 调用
     """
     if not settings.API_KEY:
-        logger.warning("⚠️ 未配置 API_KEY，请从 https://cloud.siliconflow.cn/i/OVI2n57p 获取 SiliconFlow API Key")
+        logger.warning("⚠️ 未配置 API_KEY，请从 https://cloud.siliconflow.cn/ 获取 SiliconFlow API Key")
         return
 
     try:

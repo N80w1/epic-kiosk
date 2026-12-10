@@ -16,7 +16,7 @@ from contextlib import closing, suppress
 from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI, Request, Header, HTTPException
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, field_validator
@@ -87,12 +87,13 @@ os.makedirs(IMAGES_DIR, exist_ok=True)
 app.mount("/images", StaticFiles(directory=IMAGES_DIR), name="images")
 MANUAL_LOGIN_DIR = os.path.join(DATA_DIR, "manual_login")
 os.makedirs(MANUAL_LOGIN_DIR, exist_ok=True)
-app.mount("/manual_login", StaticFiles(directory=MANUAL_LOGIN_DIR), name="manual_login")
+# 人工登录截图不走公开静态目录，经 /api/manual_login/screenshot 校验会话后返回。
 
 DB_PATH = os.path.join(DATA_DIR, "kiosk.db")
 INTERNAL_API_TOKEN = read_secret("INTERNAL_API_TOKEN", "INTERNAL_API_TOKEN_FILE")
 TASK_LOCK_SECONDS = int(os.getenv("TASK_LOCK_SECONDS", "9000"))
-PUBLIC_SITE_URL = os.getenv("PUBLIC_SITE_URL", "https://epic.910501.xyz").rstrip("/")
+PUBLIC_SITE_URL = os.getenv("PUBLIC_SITE_URL", "http://127.0.0.1:18000").rstrip("/")
+PROXY_MODE = os.getenv("PROXY_MODE", "direct").strip().lower()
 MAINTENANCE_MODE = os.getenv("MAINTENANCE_MODE", "false").lower() in {"1", "true", "yes", "on"}
 # 与 worker.py 的熔断键保持一致。
 PROXY_BREAKER_KEY = "breaker:proxy_pool"
@@ -404,8 +405,7 @@ Epic Kiosk is a public web console for an open-source Epic Games weekly free-gam
 
 Public links:
 - Site: {_public_url('/')}
-- GitHub: https://github.com/10000ge10000/epic-kiosk
-- Blog: https://blog.910501.xyz/
+- GitHub: https://github.com/N80w1/epic-kiosk
 
 Crawler notes:
 - Public page: /
@@ -419,7 +419,7 @@ Crawler notes:
 async def security_txt():
     expires = (datetime.utcnow() + timedelta(days=365)).date().isoformat()
     content = "\n".join([
-        "Contact: https://github.com/10000ge10000/epic-kiosk/issues",
+        "Contact: https://github.com/N80w1/epic-kiosk/issues",
         "Preferred-Languages: zh, en",
         f"Canonical: {_public_url('.well-known/security.txt')}",
         f"Expires: {expires}T00:00:00Z",
@@ -518,7 +518,7 @@ def deposit(account: Account, request: Request):
     cipher = get_cipher()
 
     # 出口全部不可用时入队只会必败，直接告诉用户。
-    if r.exists(PROXY_BREAKER_KEY):
+    if PROXY_MODE == "pool" and r.exists(PROXY_BREAKER_KEY):
         return {"status": "degraded", "msg": "⚠️ 网络出口暂时不可用，领取已暂停，请稍后再试"}
 
     # 1. 检查是否正在处理中
@@ -559,9 +559,13 @@ def deposit(account: Account, request: Request):
         "access_token": access_token,
     }
 
+def _manual_session_ok(session_id: str) -> bool:
+    return len(session_id) >= 16 and bool(r.exists(f"manual_login:owner:{session_id}"))
+
+
 @app.get("/manual-login/{session_id}", response_class=HTMLResponse)
 async def manual_login_page(request: Request, session_id: str):
-    if not r.exists(f"manual_login:owner:{session_id}"):
+    if not _manual_session_ok(session_id):
         raise HTTPException(status_code=404, detail="人工登录会话不存在或已过期")
     return templates.TemplateResponse(
         request, "manual_login.html", {"session_id": session_id}
@@ -570,17 +574,33 @@ async def manual_login_page(request: Request, session_id: str):
 
 @app.get("/api/manual_login/status/{session_id}")
 def manual_login_status(session_id: str):
+    if not _manual_session_ok(session_id):
+        raise HTTPException(status_code=404, detail="人工登录会话不存在或已过期")
     raw = r.get(f"manual_login:status:{session_id}")
     if not raw:
         return {"status": "waiting", "msg": "等待远程浏览器启动..."}
     with suppress(ValueError, TypeError):
-        return json.loads(raw)
+        payload = json.loads(raw)
+        if isinstance(payload, dict):
+            payload.pop("email", None)
+            payload.pop("session_id", None)
+            return payload
     return {"status": "waiting", "msg": "等待远程浏览器启动..."}
+
+
+@app.get("/api/manual_login/screenshot/{session_id}")
+def manual_login_screenshot(session_id: str):
+    if not _manual_session_ok(session_id):
+        raise HTTPException(status_code=404, detail="人工登录会话不存在或已过期")
+    path = os.path.join(MANUAL_LOGIN_DIR, f"{session_id}.jpg")
+    if os.path.basename(path) != f"{session_id}.jpg" or not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="截图不存在")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/manual_login/control")
 def manual_login_control(cmd: ManualLoginControl):
-    if not r.exists(f"manual_login:owner:{cmd.session_id}"):
+    if not _manual_session_ok(cmd.session_id):
         raise HTTPException(status_code=404, detail="人工登录会话不存在或已过期")
     payload = cmd.model_dump(exclude_none=True)
     r.rpush(f"manual_login:control:{cmd.session_id}", json.dumps(payload, ensure_ascii=False))
@@ -720,7 +740,8 @@ async def get_status(email: str):
 
 
 @app.get("/api/active_task/logs")
-def get_active_task_logs():
+def get_active_task_logs(authorization: str | None = Header(default=None)):
+    _require_internal_token(authorization)
     raw_info = r.get("active_task:info")
     raw_last = r.get("last_task:info")
 
@@ -1062,6 +1083,8 @@ async def _restart_warp_egress(index: int) -> bool:
 
 
 async def probe_warp_egresses() -> None:
+    if PROXY_MODE != "pool":
+        return
     lock_key = "warp_probe_lock"
     lock_value = f"{SCHEDULER_INSTANCE_ID}:{secrets.token_hex(8)}"
     if not r.set(lock_key, lock_value, nx=True, ex=max(WARP_PROBE_INTERVAL_SECONDS - 5, 60)):
@@ -1252,7 +1275,7 @@ WARP_RECYCLE_ENABLED = os.getenv("WARP_RECYCLE_ENABLED", "1") == "1"
 
 
 async def recycle_warp_egress() -> None:
-    if not WARP_RECYCLE_ENABLED:
+    if PROXY_MODE != "pool" or not WARP_RECYCLE_ENABLED:
         return
     lock_key = "warp_recycle_lock"
     lock_value = f"{SCHEDULER_INSTANCE_ID}:{secrets.token_hex(8)}"
@@ -1398,96 +1421,34 @@ scheduler.add_job(
 
 @app.get("/api/system_stats")
 def get_system_stats():
-    """
-    获取系统统计数据：
-    - 托管账号总数
-    - 已验证账号数（有领取记录）
-    - 今日领取数量
-    - 累计领取数量
-    - 系统运行时间
-    """
-    conn = connect(DB_PATH)
-    c = conn.cursor()
-
-    # 托管账号总数（数据库记录 + 偏移量）
-    c.execute("SELECT COUNT(*) FROM accounts")
-    total_accounts = c.fetchone()[0] + ACCOUNT_TOTAL_OFFSET
-
-    # 已验证账号数（数据库记录 + 偏移量）
-    c.execute("""
-        SELECT COUNT(DISTINCT l.email)
-        FROM logs l
-        INNER JOIN accounts a ON l.email = a.email
-    """)
-    verified_accounts = c.fetchone()[0] + ACCOUNT_VERIFIED_OFFSET
-
-    # 待验证账号数（数据库记录 + 偏移量）
-    pending_accounts = total_accounts - verified_accounts
-
-    # 今日领取数量
-    today = datetime.now().strftime("%Y-%m-%d")
-    c.execute("SELECT COUNT(*) FROM logs WHERE claim_time LIKE ?", (f"{today}%",))
-    today_claims = c.fetchone()[0]
-
-    # 累计领取数量（数据库记录 + 历史偏移量补偿）
-    c.execute("SELECT COUNT(*) FROM logs")
-    total_claims = c.fetchone()[0] + CLAIM_HISTORY_OFFSET
-
-    processing_count = c.execute(
-        "SELECT COUNT(*) FROM task_runs WHERE state IN ('queued', 'running', 'deferred')"
-    ).fetchone()[0]
-    oldest_active = c.execute(
-        """
-        SELECT CAST((julianday('now') - julianday(MIN(created_at))) * 86400 AS INTEGER)
-        FROM task_runs
-        WHERE state IN ('queued', 'running', 'deferred')
-        """
-    ).fetchone()[0]
-    last_success_age = c.execute(
-        """
-        SELECT CAST((julianday('now') - julianday(MAX(finished_at))) * 86400 AS INTEGER)
-        FROM task_runs
-        WHERE state='succeeded'
-        """
-    ).fetchone()[0]
-    conn.close()
-
-    queue_length = r.llen("task_queue")
-
-    # worker 是否还活着。此前前端只要这个接口返回 200 就点亮"服务状态正常"绿灯，
-    # worker 挂掉时页面依然全绿、用户照常提交、任务永远躺在队列里。
-    heartbeat = r.get("worker:heartbeat")
-    try:
-        heartbeat_age = (
-            max(0, int(datetime.now().timestamp() - float(heartbeat))) if heartbeat else None
-        )
-    except (TypeError, ValueError):
-        heartbeat_age = None
-
-    warp_healthy = warp_total = None
-    raw_summary = r.get("warp:health:summary")
-    if raw_summary:
-        with suppress(ValueError, TypeError):
-            summary = json.loads(raw_summary)
-            warp_healthy, warp_total = summary.get("healthy"), summary.get("total")
-
+    """公开统计只返回聚合数字，不暴露心跳、出口健康、周期明细等运维字段。"""
+    with closing(connect(DB_PATH)) as conn:
+        total_accounts = conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] + ACCOUNT_TOTAL_OFFSET
+        verified_accounts = conn.execute(
+            """
+            SELECT COUNT(DISTINCT l.email)
+            FROM logs l
+            INNER JOIN accounts a ON l.email = a.email
+            """
+        ).fetchone()[0] + ACCOUNT_VERIFIED_OFFSET
+        today = datetime.now().strftime("%Y-%m-%d")
+        today_claims = conn.execute(
+            "SELECT COUNT(*) FROM logs WHERE claim_time LIKE ?", (f"{today}%",)
+        ).fetchone()[0]
+        total_claims = conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0] + CLAIM_HISTORY_OFFSET
+        processing_count = conn.execute(
+            "SELECT COUNT(*) FROM task_runs WHERE state IN ('queued', 'running', 'deferred')"
+        ).fetchone()[0]
     return {
         "total_accounts": total_accounts,
         "verified_accounts": verified_accounts,
-        "pending_accounts": pending_accounts,
+        "pending_accounts": total_accounts - verified_accounts,
         "today_claims": today_claims,
         "total_claims": total_claims,
-        "queue_length": queue_length,
+        "queue_length": r.llen("task_queue"),
         "processing_count": processing_count,
-        "oldest_active_seconds": oldest_active,
-        "worker_heartbeat_age_seconds": heartbeat_age,
-        "warp_healthy": warp_healthy,
-        "warp_total": warp_total,
-        "proxy_breaker_open": bool(r.exists(PROXY_BREAKER_KEY)),
-        "last_success_age_seconds": last_success_age,
-        "cycle_progress": _cycle_progress_snapshot(),
-        "server_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     }
+
 
 def _parse_current_free_games(data: dict) -> list[dict[str, str]]:
     games: list[dict[str, str]] = []
@@ -1566,7 +1527,10 @@ async def _fetch_current_free_games_once() -> list[dict[str, str]]:
     return games
 
 
+
+
 async def _fetch_current_free_game_samples() -> list[list[dict[str, str]]]:
+    """周期调度用：多次采样确认周免集合稳定（公开接口已改单次+旧缓存）。"""
     samples: list[list[dict[str, str]]] = []
     for attempt in range(3):
         try:
@@ -1581,18 +1545,25 @@ async def _fetch_current_free_game_samples() -> list[list[dict[str, str]]]:
 @app.get("/api/free_games")
 async def get_free_games():
     cache_key = "cache:free_games"
+    fetched_key = "cache:free_games:fetched_at"
     cached = r.get(cache_key)
-    if cached:
+    fetched_at = r.get(fetched_key)
+    try:
+        fresh = bool(cached and fetched_at and time.time() - float(fetched_at) < 3600)
+    except (TypeError, ValueError):
+        fresh = False
+    if fresh:
         return {"status": "success", "data": json.loads(cached), "cached": True}
     try:
-        samples = await _fetch_current_free_game_samples()
-        if not samples:
-            raise ValueError("No reliable current promotion response")
-        games = max(samples, key=len)
-        r.setex(cache_key, 3600, json.dumps(games, ensure_ascii=True))
+        games = await _fetch_current_free_games_once()
+        r.set(cache_key, json.dumps(games, ensure_ascii=True))
+        r.set(fetched_key, str(time.time()))
         return {"status": "success", "data": games, "cached": False}
     except (httpx.HTTPError, ValueError) as exc:
         print(f"Free game fetch failed: type={type(exc).__name__}")
+        if cached:
+            # 刷新失败时返回旧缓存，不连打 Epic 接口。
+            return {"status": "success", "data": json.loads(cached), "cached": True, "stale": True}
         return {
             "status": "fallback",
             "data": [

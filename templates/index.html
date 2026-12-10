@@ -5,12 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#121416">
     <title>Epic 自动驾驶</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="https://static-assets-prod.unrealengine.com/account-portal/static/epic-favicon-96x96.png">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
     <script>if (location.pathname === '/' || location.pathname === '/preview/v4') document.documentElement.classList.add('design-v4');</script>
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap');
 
         :root {
             --ink: #121416; --ink-raised: #191C1F; --ink-soft: #22262A; --ink-deep: #090A0B;
@@ -18,10 +14,12 @@
             --text: #F4F1EA; --muted: #A4A9A7; --dim: #707774; --dark-text: #17191B;
             --blue: #5C8CFF; --blue-dark: #3467D8; --lime: #A9E14B; --green: #3CCF7D; --amber: #F4B64B; --red: #F06D6D;
             --r-sm: 8px; --r-md: 14px; --r-lg: 22px; --r-xl: 30px;
-            --font-ui: Manrope, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-            --font-mono: "DM Mono", "JetBrains Mono", ui-monospace, monospace;
+            --font-ui: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+            --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         }
         * { box-sizing: border-box; }
+        img, svg { display: block; max-width: 100%; }
+        h1, h2, h3, h4, p { margin: 0; }
         html { background: var(--ink-deep); scroll-behavior: smooth; }
         body { min-width: 320px; min-height: 100vh; margin: 0; overflow-x: hidden; color: var(--text); background: var(--ink); font: 15px/1.55 var(--font-ui); }
         button, input { font: inherit; } button { cursor: pointer; } button:disabled { cursor: not-allowed; } a { color: inherit; }
@@ -293,7 +291,7 @@
                 <div class="drops-shell"><div id="free-games-skeleton" class="free-games-grid" aria-label="正在加载本周免费游戏"><div class="skeleton"></div><div class="skeleton"></div></div><div id="free-games-grid" class="free-games-grid hidden"></div><div id="free-games-empty" class="empty-state hidden"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M12 3v18m-9-9h18"></path></svg><div><h3>暂未获取到免费游戏</h3><p>Epic 通常会在每周四晚间更新免费促销。</p><a href="https://store.epicgames.com/zh-CN/free-games" target="_blank" rel="noopener noreferrer">前往 Epic 商店查看</a></div></div></div>
             </section>
         </main>
-        <footer class="v3-footer"><a href="https://github.com/10000ge10000/epic-kiosk" target="_blank" rel="noopener noreferrer">10000ge10000/epic-kiosk</a><div class="footer-links"><a href="https://space.bilibili.com/59438380" target="_blank" rel="noopener noreferrer">Bilibili</a><a href="https://www.youtube.com/channel/UCqgvZnCN9-9pZcL4SWxmnDw" target="_blank" rel="noopener noreferrer">YouTube</a><a href="https://blog.910501.xyz/" target="_blank" rel="noopener noreferrer">Blog</a></div></footer>
+        <footer class="v3-footer"><a href="https://github.com/N80w1/epic-kiosk" target="_blank" rel="noopener noreferrer">N80w1/epic-kiosk</a><div class="footer-links"><a href="https://space.bilibili.com/59438380" target="_blank" rel="noopener noreferrer">Bilibili</a><a href="https://www.youtube.com/channel/UCqgvZnCN9-9pZcL4SWxmnDw" target="_blank" rel="noopener noreferrer">YouTube</a></div></footer>
         <footer class="mission-footer" aria-label="Epic 自动驾驶站点信息">
             <div class="mission-footer-inner">
                 <section class="footer-brand-block" aria-labelledby="footer-title">
@@ -303,10 +301,10 @@
                 <nav class="footer-nav" aria-label="项目与内容渠道">
                     <p class="footer-nav-title">Operator Channels</p>
                     <div class="footer-nav-links">
-                        <a class="footer-nav-link" href="https://github.com/10000ge10000/epic-kiosk" target="_blank" rel="noopener noreferrer" aria-label="在新窗口打开 GitHub 项目仓库"><span class="footer-link-icon" aria-hidden="true"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m8 9-3 3 3 3m8-6 3 3-3 3M14 4l-4 16"></path></svg></span><span class="footer-link-label">项目源码</span><span class="footer-link-meta">GITHUB</span><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 17 17 7M9 7h8v8"></path></svg></a>
+                        <a class="footer-nav-link" href="https://github.com/N80w1/epic-kiosk" target="_blank" rel="noopener noreferrer" aria-label="在新窗口打开 GitHub 项目仓库"><span class="footer-link-icon" aria-hidden="true"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m8 9-3 3 3 3m8-6 3 3-3 3M14 4l-4 16"></path></svg></span><span class="footer-link-label">项目源码</span><span class="footer-link-meta">GITHUB</span><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 17 17 7M9 7h8v8"></path></svg></a>
                         <a class="footer-nav-link" href="https://space.bilibili.com/59438380" target="_blank" rel="noopener noreferrer" aria-label="在新窗口打开 Bilibili 教程频道"><span class="footer-link-icon" aria-hidden="true"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 5.8A2.8 2.8 0 0 1 6.8 3H11v16H6.8A2.8 2.8 0 0 0 4 21V5.8ZM20 5.8A2.8 2.8 0 0 0 17.2 3H13v16h4.2A2.8 2.8 0 0 1 20 21V5.8Z"></path></svg></span><span class="footer-link-label">教程与更新</span><span class="footer-link-meta">BILIBILI</span><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 17 17 7M9 7h8v8"></path></svg></a>
                         <a class="footer-nav-link" href="https://www.youtube.com/channel/UCqgvZnCN9-9pZcL4SWxmnDw" target="_blank" rel="noopener noreferrer" aria-label="在新窗口打开 YouTube 频道"><span class="footer-link-icon" aria-hidden="true"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect width="18" height="14" x="3" y="5" rx="3" stroke-width="1.8"></rect><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m10 9 5 3-5 3V9Z"></path></svg></span><span class="footer-link-label">视频内容</span><span class="footer-link-meta">YOUTUBE</span><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 17 17 7M9 7h8v8"></path></svg></a>
-                        <a class="footer-nav-link" href="https://blog.910501.xyz/" target="_blank" rel="noopener noreferrer" aria-label="在新窗口打开技术博客"><span class="footer-link-icon" aria-hidden="true"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M14 3v6h6M8 13h8M8 17h5"></path></svg></span><span class="footer-link-label">技术博客</span><span class="footer-link-meta">BLOG</span><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 17 17 7M9 7h8v8"></path></svg></a>
+                        
                     </div>
                 </nav>
             </div>
@@ -444,6 +442,33 @@
     </div>
 
     <script>
+        // 本地 fetch 封装，替代 CDN axios，避免密码页加载第三方脚本。
+        const axios = (() => {
+            async function request(method, url, data, config = {}) {
+                const headers = { ...(config.headers || {}) };
+                const options = { method, headers };
+                if (data !== undefined && method !== 'GET') {
+                    headers['Content-Type'] = 'application/json';
+                    options.body = JSON.stringify(data);
+                }
+                const response = await fetch(url, options);
+                let payload = null;
+                const text = await response.text();
+                try { payload = text ? JSON.parse(text) : null; } catch { payload = text; }
+                if (!response.ok) {
+                    if (response.status === 403 && payload && payload.msg) showToast(payload.msg, 'error');
+                    const error = new Error('HTTP ' + response.status);
+                    error.response = { status: response.status, data: payload };
+                    throw error;
+                }
+                return { data: payload, status: response.status };
+            }
+            return {
+                get: (url, config) => request('GET', url, undefined, config),
+                post: (url, data, config) => request('POST', url, data, config),
+            };
+        })();
+
         {% raw %}
         let pollTimer = null; let pollStartedAt = 0, pollFailures = 0, pollBusy = false;
         let activeTask = null;
@@ -465,56 +490,15 @@
             }
         }
         async function fetchLobbyLogs() {
-            if (activeTask || lobbyBusy) return;
-            if (currentTabName !== 'deposit' || document.hidden) return;
-            lobbyBusy = true;
-            try {
-                const res = await axios.get('/api/active_task/logs');
-                const data = res.data;
-                if (activeTask) return;
-                const logs = Array.isArray(data.logs) ? data.logs : [];
-                if (data.active && data.task) {
-                    const modeText = data.task.mode === 'verify' ? '账号验证' : '周免领取';
-                    document.getElementById('task-panel-title').textContent = '当前任务（后台运行中）';
-                    document.getElementById('task-summary-text').textContent = `后台任务运行中 [acct-${data.task.account_ref}] · 模式: ${modeText}`;
-                    updateTaskSteps(logs.length ? logs[logs.length - 1] : '运行中', 'running');
-                    if (!logUserCleared || logs.length !== lastRenderedLogCount) {
-                        logUserCleared = false;
-                        lastRenderedLogCount = logs.length;
-                        renderTerminal(logs.length ? logs.join('\n') : '> 任务初始化中...');
-                    }
-                    scheduleLobbyPoll(2000);
-                } else {
-                    document.getElementById('task-panel-title').textContent = '当前任务';
-                    if (data.last_task) {
-                        const finishedTime = data.last_task.finished_at ? new Date(data.last_task.finished_at * 1000).toLocaleTimeString('zh-CN', {hour:'2-digit',minute:'2-digit',second:'2-digit'}) : '';
-                        const duration = data.last_task.duration_seconds ? ` · 耗时 ${data.last_task.duration_seconds}s` : '';
-                        document.getElementById('task-summary-text').textContent = `系统待机中 · 最近任务 [acct-${data.last_task.account_ref}] 于 ${finishedTime} 完成${duration}`;
-                    } else {
-                        document.getElementById('task-summary-text').textContent = '系统待机中。所有周免任务均已完成，等待下一次周期调度。';
-                    }
-                    updateTaskSteps('', '');
-                    if (!logUserCleared) {
-                        let content = '';
-                        if (logs.length) {
-                            content = logs.join('\n') + '\n\n' + '> [系统待机] 等待下一次周期调度任务...';
-                        } else {
-                            content = '> 系统待机中。所有周免任务均已完成，等待下一次周期调度。\n> 准备就绪。';
-                        }
-                        renderTerminal(content);
-                    }
-                    scheduleLobbyPoll(5000);
-                }
-            } catch (err) {
-                scheduleLobbyPoll(6000);
-            } finally {
-                lobbyBusy = false;
-            }
+            // 后台任务日志已改为内部接口，公开页面不再拉取，只显示待机提示；
+            // 自己任务的进度走带任务令牌的 /api/tasks/{id}。
+            if (activeTask) return;
+            document.getElementById('task-panel-title').textContent = '当前任务';
+            document.getElementById('task-summary-text').textContent = '系统待机中。提交账号后，这里会显示你的任务进度。';
+            updateTaskSteps('', '');
+            if (!logUserCleared) renderTerminal('> 系统待机中。等待下一次周期调度任务...\n> 准备就绪。');
         }
-        function scheduleLobbyPoll(delay) {
-            if (lobbyTimer) clearTimeout(lobbyTimer);
-            lobbyTimer = setTimeout(fetchLobbyLogs, delay);
-        }
+        function scheduleLobbyPoll(delay) { if (lobbyTimer) clearTimeout(lobbyTimer); }
         const START_BUTTON_HTML = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M8 5v14l11-7z"></path></svg><span>启动引擎</span>';
         const ERROR_CONFIGS = {
             proxy_unavailable: { title:'网络出口暂时不可用', desc:'这不是您账号的问题。系统的网络出口暂时无法连接，已多次自动重试仍未恢复，请稍后重新提交。', steps:false, icon:'warning', tone:'warning' },
@@ -577,25 +561,11 @@
         function loadRememberedEmail() { const email = localStorage.getItem('remembered_email'); if (email && localStorage.getItem('remember_email_checked') === 'true') { document.getElementById('d_email').value=email; document.getElementById('q_email').value=email; document.getElementById('remember_email').checked=true; } }
         const saveRememberedEmail = function(email) { const remember = document.getElementById('remember_email').checked; if (remember && email) { localStorage.setItem('remembered_email', email); localStorage.setItem('remember_email_checked','true'); } else if (!remember) { localStorage.removeItem('remembered_email'); localStorage.setItem('remember_email_checked','false'); } };
         function setServiceState(state, label) { const el = document.getElementById('service-status'); if (!el) return; el.className = `header-utility service-state ${state === 'unavailable' ? 'is-unavailable' : state === 'checking' ? 'is-checking' : ''}`; el.lastElementChild.textContent=label; }
-        async function fetchSystemStats() { try { const res = await axios.get('/api/system_stats'); const data=res.data; document.getElementById('stat-accounts').textContent=`${data.verified_accounts || 0}/${data.total_accounts || 0}`; document.getElementById('stat-today').textContent=data.today_claims ?? 0; document.getElementById('stat-total').textContent=data.total_claims ?? 0; // processing_count 已经是 task_runs 里 queued+running+deferred 的完整在途集合，
-            // 再加 redis 队列长度会把同一个排队任务算两遍。
-            document.getElementById('stat-queue').textContent=data.processing_count ?? 0; const hb=data.worker_heartbeat_age_seconds, oldest=data.oldest_active_seconds, wh=data.warp_healthy, wt=data.warp_total;
-            // 绿灯此前只证明 web 容器活着 —— worker 挂掉时页面依然全绿，
-            // 用户照常提交而任务永远躺在队列里。现在把调度器心跳、队列积压
-            // 和 WARP 出口健康一并纳入判断。
-            const progress=data.cycle_progress, cycleIncomplete=progress && progress.total>0 && progress.done<progress.total;
-            if (hb === null || hb === undefined || hb > 180) setServiceState('unavailable','调度器离线');
-            else if (data.proxy_breaker_open) setServiceState('unavailable','出口不可用·已暂停领取');
-            else if (cycleIncomplete && data.last_success_age_seconds > 129600) setServiceState('unavailable','领取异常·长时间无成功');
-            else if (wt && wh !== null && wh < wt) setServiceState('checking',`出口降级 ${wh}/${wt}`);
-            else if (oldest && oldest > 900) setServiceState('checking',`队列积压 ${Math.round(oldest/60)} 分钟`);
-            else setServiceState('online','服务状态正常');
-            } catch (error) { console.error('Failed to fetch stats:', error); setServiceState('unavailable','服务状态暂不可用'); } }
+        async function fetchSystemStats() { try { const res = await axios.get('/api/system_stats'); const data=res.data; document.getElementById('stat-accounts').textContent=`${data.verified_accounts || 0}/${data.total_accounts || 0}`; document.getElementById('stat-today').textContent=data.today_claims ?? 0; document.getElementById('stat-total').textContent=data.total_claims ?? 0; document.getElementById('stat-queue').textContent=data.processing_count ?? 0; setServiceState('online','服务状态正常'); } catch (error) { console.error('Failed to fetch stats:', error); setServiceState('unavailable','服务状态暂不可用'); } }
         function switchTab(tab) { currentTabName = tab; ['deposit','query','free-games'].forEach(name => { const active=name===tab; const view=document.getElementById(`view-${name}`); const button=document.getElementById(`tab-${name}`); view.classList.toggle('hidden',!active); button.className=`tab-btn ${active ? 'tab-btn-active' : 'tab-btn-inactive'}`; button.setAttribute('aria-selected',String(active)); button.tabIndex=active?0:-1; }); document.getElementById('stats-section').classList.toggle('hidden',tab !== 'deposit'); if (tab === 'deposit' && !activeTask) scheduleLobbyPoll(100); if (tab === 'free-games') fetchFreeGames(); }
         function formatPromotionEnd(value) { if (!value) return '促销时间以 Epic 商店为准'; const date=new Date(value); return Number.isNaN(date.getTime()) ? '促销时间以 Epic 商店为准' : `截至 ${date.toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}`; }
         function fallbackCover() { return '<div class="cover-fallback" aria-hidden="true"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M8 12h.01M16 12h.01M7 18h10a4 4 0 0 0 4-4v-2a4 4 0 0 0-4-4h-1l-1-2H9L8 8H7a4 4 0 0 0-4 4v2a4 4 0 0 0 4 4Z"></path><path d="M8 12h3m-1.5-1.5v3"></path></svg></div>'; }
         async function fetchFreeGames() { const skeleton=document.getElementById('free-games-skeleton'); const grid=document.getElementById('free-games-grid'); const empty=document.getElementById('free-games-empty'); skeleton.classList.remove('hidden'); grid.classList.add('hidden'); empty.classList.add('hidden'); try { const res=await axios.get('/api/free_games'); const games=Array.isArray(res.data.data) ? res.data.data : []; skeleton.classList.add('hidden'); if (!games.length || (games.length===1 && !games[0].slug)) { empty.classList.remove('hidden'); return; } grid.innerHTML=games.map(game => { const url=safeHttpUrl(game.url,'https://store.epicgames.com/zh-CN/free-games'); const image=safeHttpUrl(game.image); const title=escapeHtml(game.title || '未知游戏'); return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="free-game-card" aria-label="前往 Epic 商店查看 ${title}"><div class="free-cover">${image ? `<img src="${escapeHtml(image)}" alt="${title}" loading="lazy" onerror="this.replaceWith(document.createRange().createContextualFragment(fallbackCover()))">` : fallbackCover()}</div><div class="game-info"><span class="free-badge">本周免费</span><h3 class="game-name">${title}</h3><p class="free-description">${escapeHtml(game.description || 'Epic Games Store 限时促销')}</p><span class="game-meta"><span class="state-dot" aria-hidden="true"></span>${escapeHtml(formatPromotionEnd(game.promotion_end))}</span></div></a>`; }).join(''); grid.classList.remove('hidden'); } catch (error) { skeleton.classList.add('hidden'); empty.classList.remove('hidden'); showToast('获取免费游戏失败','error'); } }
-        axios.interceptors.response.use(response => response, error => { if (error.response?.status === 403) showToast(error.response.data.msg || 'IP 已被封禁','error'); return Promise.reject(error); });
         function togglePwd(id, button) { const input=document.getElementById(id); const reveal=input.type==='password'; input.type=reveal?'text':'password'; button.title=reveal?'隐藏密码':'显示密码'; button.setAttribute('aria-label',button.title); }
         function updateTaskSteps(message, result='') { const text=String(message || '').toLowerCase(); let current=1; if (/(验证|登录|验证码|captcha|browser)/.test(text)) current=2; if (/(领取|保存|入库|claim|succeed)/.test(text)) current=3; document.querySelectorAll('.task-step').forEach(step => { const index=Number(step.dataset.step); step.classList.toggle('is-active',index===current && !['failed','manual_required'].includes(result)); step.classList.toggle('is-complete',index<current || (result==='succeeded' && index<=current)); }); }
         function setDepositBusy(busy) { const form=document.getElementById('deposit-form'); const button=document.getElementById('btn-deposit'); form.classList.toggle('is-busy',busy); form.querySelectorAll('input,button').forEach(el => { el.disabled=busy; }); button.setAttribute('aria-busy',String(busy)); button.innerHTML=busy ? '<span class="loader-mark" style="width:16px;height:16px;border-width:2px"></span><span>正在启动…</span>' : START_BUTTON_HTML; }

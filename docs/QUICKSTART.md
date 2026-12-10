@@ -6,7 +6,7 @@
 
 
 
-本文面向首次部署用户。Epic Kiosk 通过 Docker Compose 运行 `web`、`worker`、`redis` 和 `warp` 服务。
+本文面向首次部署用户。Epic Kiosk 通过 Docker Compose 运行 `web`、`worker`、`redis` 三个服务，默认直连出口（`PROXY_MODE=direct`）。
 
 ## 前置条件
 
@@ -19,7 +19,7 @@
 ### 1. 克隆项目
 
 ```bash
-git clone https://github.com/10000ge10000/epic-kiosk.git
+git clone https://github.com/N80w1/epic-kiosk.git
 cd epic-kiosk
 ```
 
@@ -30,7 +30,7 @@ cp .env.example .env
 nano .env
 ```
 
-推荐生产配置使用 NVIDIA：
+默认配置使用 SiliconFlow，只需填一个 Key；也可按 `.env.example` 注释换 Gemini / NVIDIA：
 
 ```env
 API_PROVIDER=nvidia
@@ -71,7 +71,7 @@ docker compose up -d --build
 ### 4. 访问控制台
 
 ```text
-http://服务器IP:18000
+http://127.0.0.1:18000（只监听回环，公网走 HTTPS 反代）
 ```
 
 在 Web 页面提交 Epic 邮箱和密码，系统会验证登录、处理验证码，并将账号加入后续定时领取流程。
@@ -81,10 +81,10 @@ http://服务器IP:18000
 一键脚本会自动安装依赖、克隆仓库、创建 `.env` 并启动服务。当前交互式流程默认按 SiliconFlow 兼容配置引导。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/10000ge10000/epic-kiosk/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/N80w1/epic-kiosk/main/install.sh | bash
 ```
 
-如果你要使用 NVIDIA 或自定义 Provider，建议使用手动部署，直接编辑 `.env`。
+换其他 Provider 时直接编辑 `.env` 并把 Key 写进对应 secret 文件。
 
 ## 验证部署
 
@@ -96,7 +96,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18000/
 
 预期结果：
 
-- `epic-web`、`epic-worker`、`epic-redis`、`epic-warp` 均处于运行状态。
+- `epic-web`、`epic-worker`、`epic-redis` 均处于运行状态。
 - Web HTTP 状态码为 `200`。
 - 新部署时队列长度通常为 `0`。
 

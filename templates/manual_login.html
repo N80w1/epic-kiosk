@@ -105,7 +105,7 @@
       const data = await response.json();
       statusBox.textContent = data.msg || data.status || '等待中...';
       statusBox.className = 'status ' + (data.status === 'success' || data.status === 'ready' ? 'ready' : (data.status === 'error' || data.status === 'cancelled' || data.status === 'expired' ? 'error' : ''));
-      const next = '/manual_login/' + encodeURIComponent(SESSION) + '.jpg?t=' + Date.now();
+      const next = '/api/manual_login/screenshot/' + encodeURIComponent(SESSION) + '?t=' + Date.now();
       const preload = new Image();
       preload.onload = () => { screen.src = next; };
       preload.src = next;

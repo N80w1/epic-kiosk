@@ -2,9 +2,8 @@
 
 ## 为什么选择 SiliconFlow？
 
-本项目**推荐使用** [SiliconFlow](https://cloud.siliconflow.cn/i/OVI2n57p) 的 API Key：
+本项目**推荐使用** [SiliconFlow](https://cloud.siliconflow.cn/) 的 API Key：
 
-> 🎁 **使用邀请链接注册：[https://cloud.siliconflow.cn/i/OVI2n57p](https://cloud.siliconflow.cn/i/OVI2n57p)**
 > 注册并完成实名认证，**双方均可获得 ¥16 元代金券**！
 
 ---
@@ -22,11 +21,9 @@
 
 ## 📝 注册步骤
 
-### 1. 访问官网（使用邀请链接）
 
-打开 [https://cloud.siliconflow.cn/i/OVI2n57p](https://cloud.siliconflow.cn/i/OVI2n57p)
+打开 [https://cloud.siliconflow.cn/](https://cloud.siliconflow.cn/)
 
-> ⚠️ **重要**：使用邀请链接注册，双方都能获得 ¥16 代金券！
 
 ### 2. 注册并实名认证
 
@@ -95,6 +92,4 @@ A: 请勿在公开场合泄露 API Key。本项目所有配置文件仅供本地
 
 ## 🔗 相关链接
 
-- [SiliconFlow 官网（邀请链接）](https://cloud.siliconflow.cn/i/OVI2n57p) - 注册双方可获 ¥16 代金券
-- [项目公益站点](https://epic.910501.xyz/) - 免费体验
 - [项目 README](../README.md)

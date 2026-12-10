@@ -128,6 +128,8 @@ def ensure_schema(db_path: str) -> None:
             "credential_version": "INTEGER NOT NULL DEFAULT 1",
             "profile_id": "TEXT",
             "access_token_hash": "TEXT",
+            "access_token_expires_at": "TEXT",
+            "access_token_expires_at": "TEXT",
         }
         for name, declaration in additions.items():
             if name not in account_columns:
@@ -162,6 +164,18 @@ def ensure_schema(db_path: str) -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_task_runs_email_created
                 ON task_runs(email, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_task_runs_state
+                ON task_runs(state);
+            CREATE INDEX IF NOT EXISTS idx_logs_email
+                ON logs(email);
+            CREATE INDEX IF NOT EXISTS idx_accounts_access_token_hash
+                ON accounts(access_token_hash);
+            CREATE INDEX IF NOT EXISTS idx_task_runs_state
+                ON task_runs(state);
+            CREATE INDEX IF NOT EXISTS idx_logs_email
+                ON logs(email);
+            CREATE INDEX IF NOT EXISTS idx_accounts_access_token_hash
+                ON accounts(access_token_hash);
 
             CREATE TABLE IF NOT EXISTS pending_credentials (
                 run_id TEXT PRIMARY KEY,
@@ -396,11 +410,13 @@ def task_for_token(db_path: str, run_id: str, token: str) -> sqlite3.Row | None:
 
 
 def issue_account_token(db_path: str, email: str) -> str:
+    """签发账号令牌，有效期 30 天；旧令牌无过期时间一律视为已过期。"""
     token = secrets.token_urlsafe(32)
+    expires_at = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(timespec="seconds")
     with connect(db_path) as conn:
         cursor = conn.execute(
-            "UPDATE accounts SET access_token_hash=? WHERE email=?",
-            (hash_token(token), normalize_email(email)),
+            "UPDATE accounts SET access_token_hash=?, access_token_expires_at=? WHERE email=?",
+            (hash_token(token), expires_at, normalize_email(email)),
         )
         if cursor.rowcount != 1:
             raise KeyError("Account does not exist")
@@ -409,9 +425,15 @@ def issue_account_token(db_path: str, email: str) -> str:
 
 def account_for_token(db_path: str, token: str) -> sqlite3.Row | None:
     with connect(db_path) as conn:
-        return conn.execute(
+        row = conn.execute(
             "SELECT * FROM accounts WHERE access_token_hash=?", (hash_token(token),)
         ).fetchone()
+    if not row:
+        return None
+    expires_at = row["access_token_expires_at"] if "access_token_expires_at" in row.keys() else None
+    if not expires_at or expires_at <= utc_now():
+        return None
+    return row
 
 
 def confirm_pending_account(db_path: str, run_id: str, token: str) -> str:

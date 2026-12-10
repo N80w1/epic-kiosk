@@ -83,6 +83,10 @@ PATHS_TO_CHECK = [
 # 🌐 WARP 代理配置
 # 🌐 双层双池代理配置 (Tiered Dual-Pool Proxy)
 # ============================================================
+# 出口模式：direct（默认，服务器直连）或 pool（走 PROXY_POOLS_JSON / 旧双池配置）
+PROXY_MODE = os.getenv("PROXY_MODE", "direct").strip().lower()
+if PROXY_MODE not in {"direct", "pool"}:
+    PROXY_MODE = "direct"
 WARP_PROXY_HOST = os.getenv("WARP_PROXY_HOST", "epic-warp")
 WARP_PROXY_START_PORT = int(os.getenv("WARP_PROXY_START_PORT", os.getenv("WARP_PROXY_PORT", "19000")))
 WARP_PROXY_COUNT = max(1, int(os.getenv("WARP_PROXY_COUNT", "1")))
@@ -408,6 +412,8 @@ def get_warp_proxy_port(idx: int) -> int:
 
 def get_warp_proxy_url(idx: int) -> str:
     global _CURRENT_TASK_PROXY_URL
+    if PROXY_MODE == "direct":
+        return ""
     if _CURRENT_TASK_PROXY_URL:
         return _CURRENT_TASK_PROXY_URL
     slot = get_proxy_slot(idx)
@@ -679,6 +685,9 @@ def ensure_warp_ready(preferred_index: int = 0) -> ProxyReadinessResult:
     3. 若备用池也全部落入黑名单，降级放行最佳历史出口兜底。
     """
     global _CURRENT_TASK_PROXY_URL
+    if PROXY_MODE == "direct":
+        _CURRENT_TASK_PROXY_URL = ""
+        return ProxyReadinessResult(True, preferred_index, "", "direct")
     if not os.getenv("HTTP_PROXY") and not os.getenv("HTTPS_PROXY"):
         print("ℹ️ Proxy is not configured; skip readiness check")
         _CURRENT_TASK_PROXY_URL = ""
@@ -1026,7 +1035,7 @@ def move_due_scheduled_tasks(limit: int = 10) -> int:
     return moved
 
 
-print("👷 Worker V28 (WARP Retry Guard) 启动！")
+print(f"👷 Worker 启动！PROXY_MODE={PROXY_MODE}")
 
 def clean_filename(title):
     return re.sub(r'[\\/*?:"<>|]', "", title).replace(" ", "_").lower()
@@ -1035,35 +1044,8 @@ def clean_game_title_for_search(title):
     title = re.sub(r"(?i)\s+(goty|edition|director's cut|remastered|digital deluxe).*", "", title)
     return title.strip()
 
-def fetch_steam_cover(game_title):
-    search_title = clean_game_title_for_search(game_title)
-    try:
-        url = f"https://store.steampowered.com/api/storesearch/?term={search_title}&l=english&cc=US"
-        resp = requests.get(url, timeout=5)
-        data = resp.json()
-        if data.get('total') > 0 and data.get('items'):
-            app_id = data['items'][0]['id']
-            return f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{app_id}/library_600x900.jpg"
-    except Exception as exc: print(f"Steam cover lookup failed: {type(exc).__name__}")
-    return None
-
 def scrape_and_download_image(game_title):
-    print(f"🖼️ 刮削海报: 《{game_title}》")
-    filename = f"{clean_filename(game_title)}.jpg"
-    save_path = os.path.join(IMAGES_DIR, filename)
-    if os.path.exists(save_path): return filename
-    img_url = fetch_steam_cover(game_title)
-    if not img_url:
-        safe_name = game_title.replace(" ", "+")
-        img_url = f"https://ui-avatars.com/api/?name={safe_name}&background=1e293b&color=3b82f6&size=512&length=2&font-size=0.33&bold=true"
-    try:
-        headers = {'User-Agent': 'Mozilla/5.0'}
-        img_data = requests.get(img_url, headers=headers, timeout=10).content
-        if len(img_data) > 1000:
-            with open(save_path, 'wb') as f:
-                f.write(img_data)
-            return filename
-    except Exception as exc: print(f"Cover download failed: {type(exc).__name__}")
+    """封面图不再请求 Steam / ui-avatars 等外部服务，统一走本地占位图。"""
     return None
 
 def report_success(email, game_title, run_id=None):
@@ -1700,7 +1682,7 @@ def run_task(task_data):
     # ============================================================
     proxy_res = ensure_warp_ready(warp_index)
     is_ready, warp_index = proxy_res[0], proxy_res[1]
-    active_proxy_url = getattr(proxy_res, "proxy_url", "") or get_warp_proxy_url(warp_index)
+    active_proxy_url = "" if PROXY_MODE == "direct" else (getattr(proxy_res, "proxy_url", "") or get_warp_proxy_url(warp_index))
 
     if not is_ready:
         record_proxy_pool_failure()
@@ -1730,6 +1712,7 @@ def run_task(task_data):
     env["ENABLE_APSCHEDULER"] = "false"
     env["HTTP_PROXY"] = active_proxy_url
     env["HTTPS_PROXY"] = active_proxy_url
+    env["NO_PROXY"] = env.get("NO_PROXY") or "web,epic-web,redis,epic-redis,localhost,127.0.0.1"
 
     cmd = ["xvfb-run", "-a", "python3", "app/deploy.py"]
 

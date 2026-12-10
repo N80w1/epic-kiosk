@@ -1,34 +1,15 @@
-# ============================================================
-# Epic Kiosk - 自动驾驶领取系统（本地编译版本）
-# ============================================================
-# GitHub: https://github.com/10000ge10000/epic-kiosk
-# 公益站点: https://epic.910501.xyz/
-# ============================================================
+# Epic Kiosk - 自动领取周免游戏（自部署版）
+# GitHub: https://github.com/N80w1/epic-kiosk
 #
-# 🚀 部署方式：
-#   1. Linux 一键部署: curl -fsSL https://raw.githubusercontent.com/10000ge10000/epic-kiosk/main/install.sh | bash
-#   2. 手动部署: 克隆项目 → 修改 API Key → docker compose up -d --build
-#
-# ⚠️ 必须修改: API_KEY
-#    Configure it in .env; NVIDIA, SiliconFlow, and custom OpenAI-compatible providers are supported.
-#
-# 📦 镜像说明：
-#   - redis:alpine - 官方镜像，直接拉取
-#   - epic-kiosk-web - 本地编译
-#   - epic-kiosk-worker - 本地编译（含 WARP 网络代理）
-# ============================================================
+# 部署：cp .env.example .env，准备好 secret 文件后 docker compose up -d --build
+# 默认 PROXY_MODE=direct（服务器直连出口）；有自己的代理池时改 PROXY_MODE=pool
+# 并填 PROXY_POOLS_JSON，见 docs/PROXY_POOL.md。本文件不依赖任何外部 Docker 网络。
 
 services:
-  # ============================================================
-  # Redis: 消息队列（官方镜像）
-  # ============================================================
   redis:
     image: redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17
     container_name: epic-redis
     restart: always
-
-    # 容器 mem_limit 是 256m，但 redis 自己原本 maxmemory=0（无上限），
-    # 到限时会被内核 OOM Kill 而不是按策略拒写。noeviction 保证队列不被淘汰。
     command: ["redis-server", "--maxmemory", "200mb", "--maxmemory-policy", "noeviction", "--save", "300", "10"]
     volumes:
       - ./data/redis:/data
@@ -44,10 +25,6 @@ services:
         max-file: "3"
     mem_limit: 256m
 
-  # ============================================================
-  # Web: 前端服务（FastAPI）
-  # 本地编译，首次部署约需 2-3 分钟
-  # ============================================================
   web:
     build:
       context: .
@@ -56,9 +33,6 @@ services:
         BUILD_TIME: ${BUILD_TIME:-unknown}
     image: epic-kiosk-web:local
     container_name: epic-web
-    networks:
-      - default
-      - zen-proxy
     ports:
       - "127.0.0.1:18000:8000"
     volumes:
@@ -67,6 +41,8 @@ services:
       - REDIS_HOST=redis
       - TZ=Asia/Shanghai
       - ENABLE_APSCHEDULER=true
+      - PROXY_MODE=${PROXY_MODE:-direct}
+      - PUBLIC_SITE_URL=${PUBLIC_SITE_URL:-http://127.0.0.1:18000}
       - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-172.22.0.1}
       - INTERNAL_API_TOKEN_FILE=/run/secrets/internal_api_token
       - EPIC_CREDENTIAL_KEYS_FILE=/run/secrets/epic_credential_keys
@@ -74,20 +50,6 @@ services:
       - CLAIM_BATCH_SIZE=${CLAIM_BATCH_SIZE:-5}
       - CLAIM_BATCH_INTERVAL_SECONDS=${CLAIM_BATCH_INTERVAL_SECONDS:-600}
       - PROMOTION_REFRESH_INTERVAL_SECONDS=${PROMOTION_REFRESH_INTERVAL_SECONDS:-3600}
-      # 双层双池代理配置 (WARP 主池优先 -> 机场备用池自动降级)
-      - WARP_PRIMARY_HOST=zen-warp-1
-      - WARP_PRIMARY_START_PORT=19000
-      - WARP_PRIMARY_COUNT=16
-      - WARP_FALLBACK_HOST=zen-airport-proxy
-      - WARP_FALLBACK_START_PORT=19025
-      - WARP_FALLBACK_COUNT=27
-      - ENABLE_PROXY_FALLBACK_POOL=true
-      - WARP_PROXY_HOST=zen-warp-1
-      - WARP_PROXY_START_PORT=19000
-      - WARP_PROXY_COUNT=16
-      - WARP_EXPECT_WARP=true
-      - WARP_CONTROL_URL_TEMPLATE=
-      # 可选历史数据偏移量，默认不补偿。
       - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
       - CLAIM_HISTORY_OFFSET=${CLAIM_HISTORY_OFFSET:-0}
       - ACCOUNT_VERIFIED_OFFSET=${ACCOUNT_VERIFIED_OFFSET:-0}
@@ -112,12 +74,6 @@ services:
         max-size: "10m"
         max-file: "3"
 
-
-  # ============================================================
-  # Worker: 后台任务执行器（浏览器自动化）
-  # 本地编译，首次部署约需 5-10 分钟
-  # 通过 WARP 代理访问 Epic Games
-  # ============================================================
   worker:
     build:
       context: .
@@ -128,9 +84,6 @@ services:
     image: epic-kiosk-worker:local
     container_name: epic-worker
     user: "1002:1002"
-    networks:
-      - default
-      - zen-proxy
     init: true
     cpus: "2.00"
     pids_limit: 800
@@ -146,61 +99,23 @@ services:
       - TZ=Asia/Shanghai
       - PYTHONUNBUFFERED=1
       - ENABLE_APSCHEDULER=false
+      - PROXY_MODE=${PROXY_MODE:-direct}
+      - PROXY_POOLS_JSON=${PROXY_POOLS_JSON:-}
+      - PROXY_POOL_SCAN_LIMIT=${PROXY_POOL_SCAN_LIMIT:-24}
+      - ENABLE_PROXY_FALLBACK_POOL=${ENABLE_PROXY_FALLBACK_POOL:-false}
+      - HTTP_PROXY=${HTTP_PROXY:-}
+      - HTTPS_PROXY=${HTTPS_PROXY:-}
+      - NO_PROXY=web,epic-web,redis,epic-redis,localhost,127.0.0.1
       - API_PROVIDER=${API_PROVIDER:-siliconflow}
       - API_BASE_URL=${API_BASE_URL:-https://api.siliconflow.cn/v1}
-      - API_KEY_FILE=${API_KEY_FILE:-/run/secrets/captcha_gemini_api_key}
+      - API_KEY_FILE=${API_KEY_FILE:-/run/secrets/captcha_siliconflow_api_key}
       - OPENCODE_BASE_URL=https://opencode.ai/zen
       - INTERNAL_API_TOKEN_FILE=/run/secrets/internal_api_token
       - EPIC_CREDENTIAL_KEYS_FILE=/run/secrets/epic_credential_keys
       - CAPTCHA_NVIDIA_API_KEY_FILE=/run/secrets/captcha_nvidia_api_key
       - CAPTCHA_SILICONFLOW_API_KEY_FILE=/run/secrets/captcha_siliconflow_api_key
       - CAPTCHA_GEMINI_API_KEY_FILE=/run/secrets/captcha_gemini_api_key
-      - CAPTCHA_PRIMARY_API_KEY_FILE=${CAPTCHA_PRIMARY_API_KEY_FILE:-/run/secrets/captcha_gemini_api_key}
-      - TASK_TIMEOUT_SECONDS=900
-      - TASK_SOFT_TIMEOUT_SECONDS=750
-      - TASK_MIN_GAME_BUDGET_SECONDS=90
-      - TASK_LOCK_SECONDS=9000
-      - BROWSER_TASK_CONCURRENCY=1
-      - ORDER_HISTORY_FAILURE_COOLDOWN_SECONDS=60
-      - PAGE_TIMEOUT_RETRY_DELAY_SECONDS=600
-      - HCAPTCHA_EXECUTION_TIMEOUT=${HCAPTCHA_EXECUTION_TIMEOUT:-180}
-      - HCAPTCHA_RESPONSE_TIMEOUT=${HCAPTCHA_RESPONSE_TIMEOUT:-90}
-      - HCAPTCHA_PAYLOAD_TIMEOUT=${HCAPTCHA_PAYLOAD_TIMEOUT:-90}
-      - HCAPTCHA_FRAME_TIMEOUT=20
-      - HCAPTCHA_SOLVE_MAX_ATTEMPTS=15
-      - HCAPTCHA_LOG_DIR=/app/data/logs/hcaptcha
-      # 默认初始代理（仅作为 ensure_warp_ready 之前的兜底占位）
-      - HTTP_PROXY=http://epic-airport-proxy:19200
-      - HTTPS_PROXY=http://epic-airport-proxy:19200
-      # 全部使用 Epic 专用机场池；WARP 不再参与任务调度。
-      # 账号按邮箱哈希稳定落到某个槽位；失败重试自动顺延到下一个槽位。
-      - 'PROXY_POOLS_JSON=[{"name":"airport","host":"epic-airport-proxy","start_port":19200,"count":31,"enabled":true}]'
-      - PROXY_POOL_SCAN_LIMIT=24
-      - CLOUDFLARE_WAIT_SECONDS=${CLOUDFLARE_WAIT_SECONDS:-35}
-      # 旧版双池兼容参数（未配置 PROXY_POOLS_JSON 时生效）
-      - WARP_PRIMARY_HOST=zen-warp-1
-      - WARP_PRIMARY_START_PORT=19000
-      - WARP_PRIMARY_COUNT=16
-      - WARP_FALLBACK_HOST=zen-airport-proxy
-      - WARP_FALLBACK_START_PORT=19025
-      - WARP_FALLBACK_COUNT=27
-      - ENABLE_PROXY_FALLBACK_POOL=true
-      - WARP_PROXY_HOST=zen-warp-1
-      - WARP_PROXY_START_PORT=19000
-      - WARP_PROXY_COUNT=16
-      - WARP_EXPECT_WARP=true
-      - WARP_CONTROL_URL_TEMPLATE=
-      # 内部服务不走代理（修复入库 API 失败问题）
-      - NO_PROXY=web,epic-web,redis,epic-redis,localhost,127.0.0.1
-      # ============================================================
-      # API Key must be configured in .env.
-      # Supports NVIDIA, SiliconFlow, or custom OpenAI-compatible providers.
-      # Do not commit real keys in docker-compose.yml.
-      # ============================================================
-      # 环境变量（绕过父类验证器，无需修改）
-      - GEMINI_API_KEY=not_used
-      # ============================================================
-      # 模型配置（SiliconFlow 实测通过）
+      - CAPTCHA_PRIMARY_API_KEY_FILE=${CAPTCHA_PRIMARY_API_KEY_FILE:-/run/secrets/captcha_siliconflow_api_key}
       - CAPTCHA_PRIMARY_BASE_URL=${CAPTCHA_PRIMARY_BASE_URL:-https://api.siliconflow.cn/v1}
       - CAPTCHA_PRIMARY_MODEL=${CAPTCHA_PRIMARY_MODEL:-zai-org/GLM-4.5V}
       - CAPTCHA_SECONDARY_BASE_URL=${CAPTCHA_SECONDARY_BASE_URL:-https://api.siliconflow.cn/v1}
@@ -211,18 +126,30 @@ services:
       - CAPTCHA_SECONDARY_REASONING_EFFORT=${CAPTCHA_SECONDARY_REASONING_EFFORT:-}
       - CAPTCHA_TERTIARY_REASONING_EFFORT=${CAPTCHA_TERTIARY_REASONING_EFFORT:-}
       - CAPTCHA_RESPONSE_MAX_TOKENS=${CAPTCHA_RESPONSE_MAX_TOKENS:-4096}
-      - CAPTCHA_TOTAL_API_BUDGET=150
-      # 可选：外部验证码服务商 fallback（默认关闭；Key 只放 .env）
+      - CAPTCHA_TOTAL_API_BUDGET=${CAPTCHA_TOTAL_API_BUDGET:-150}
       - CAPTCHA_PROVIDER=${CAPTCHA_PROVIDER:-none}
       - CAPTCHA_PROVIDER_API_KEY=${CAPTCHA_PROVIDER_API_KEY:-}
       - CAPTCHA_PROVIDER_SITE_KEY=${CAPTCHA_PROVIDER_SITE_KEY:-91e4137f-95af-4bc9-97af-cdcedce21c8c}
       - CAPTCHA_PROVIDER_TIMEOUT=${CAPTCHA_PROVIDER_TIMEOUT:-180}
       - CAPTCHA_PROVIDER_POLL_INTERVAL=${CAPTCHA_PROVIDER_POLL_INTERVAL:-5}
-      - PRIMARY_MODEL=${PRIMARY_MODEL:-gemini-3.5-flash-lite}
-      - PRIMARY_MODEL_FALLBACK=deepseek-ai/DeepSeek-V4-Pro
-      # 验证码失败后的自动恢复策略
+      - PRIMARY_MODEL=${PRIMARY_MODEL:-zai-org/GLM-4.5V}
+      - TASK_TIMEOUT_SECONDS=${TASK_TIMEOUT_SECONDS:-900}
+      - TASK_SOFT_TIMEOUT_SECONDS=${TASK_SOFT_TIMEOUT_SECONDS:-750}
+      - TASK_MIN_GAME_BUDGET_SECONDS=${TASK_MIN_GAME_BUDGET_SECONDS:-90}
+      - TASK_LOCK_SECONDS=9000
+      - BROWSER_TASK_CONCURRENCY=1
+      - ORDER_HISTORY_FAILURE_COOLDOWN_SECONDS=60
+      - PAGE_TIMEOUT_RETRY_DELAY_SECONDS=600
+      - HCAPTCHA_EXECUTION_TIMEOUT=${HCAPTCHA_EXECUTION_TIMEOUT:-180}
+      - HCAPTCHA_RESPONSE_TIMEOUT=${HCAPTCHA_RESPONSE_TIMEOUT:-90}
+      - HCAPTCHA_PAYLOAD_TIMEOUT=${HCAPTCHA_PAYLOAD_TIMEOUT:-90}
+      - HCAPTCHA_FRAME_TIMEOUT=20
+      - HCAPTCHA_SOLVE_MAX_ATTEMPTS=${HCAPTCHA_SOLVE_MAX_ATTEMPTS:-15}
+      - HCAPTCHA_LOG_DIR=/app/data/logs/hcaptcha
+      - CLOUDFLARE_WAIT_SECONDS=${CLOUDFLARE_WAIT_SECONDS:-35}
+      - GEMINI_API_KEY=not_used
       - COOKIE_INVALID_MAX_RETRIES=${COOKIE_INVALID_MAX_RETRIES:-1}
-      - TASK_SPACING_SECONDS=10
+      - TASK_SPACING_SECONDS=${TASK_SPACING_SECONDS:-10}
       - EPIC_ENABLE_GEOIP=${EPIC_ENABLE_GEOIP:-0}
     depends_on:
       redis:
@@ -261,24 +188,22 @@ services:
     environment:
       - DATA_DIR=/tmp/epic-kiosk-test
       - ENABLE_APSCHEDULER=false
+      - PROXY_MODE=direct
       - INTERNAL_API_TOKEN=test-internal-token
       - EPIC_CREDENTIAL_KEYS_FILE=/run/secrets/epic_credential_keys
     secrets:
       - epic_credential_keys
 
+# secret 文件默认指向 /dev/null 占位，避免缺文件时 compose 直接报错；
+# 真实部署必须在 .env 里把路径指向仓库外 0600 的真实文件（install.sh 会自动生成）。
 secrets:
   internal_api_token:
-    file: ${INTERNAL_API_TOKEN_PATH:?set INTERNAL_API_TOKEN_PATH}
+    file: ${INTERNAL_API_TOKEN_PATH:-/dev/null}
   epic_credential_keys:
-    file: ${EPIC_CREDENTIAL_KEYS_PATH:?set EPIC_CREDENTIAL_KEYS_PATH}
+    file: ${EPIC_CREDENTIAL_KEYS_PATH:-/dev/null}
   captcha_nvidia_api_key:
     file: ${CAPTCHA_NVIDIA_API_KEY_PATH:-/dev/null}
   captcha_siliconflow_api_key:
     file: ${CAPTCHA_SILICONFLOW_API_KEY_PATH:-/dev/null}
   captcha_gemini_api_key:
     file: ${CAPTCHA_GEMINI_API_KEY_PATH:-/dev/null}
-
-networks:
-  default:
-  zen-proxy:
-    external: true

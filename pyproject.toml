@@ -1,6 +1,6 @@
 [project]
 name = "epic-kiosk"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
     "apscheduler>=3.11.0",
     "browserforge>=1.2.0",
@@ -46,11 +46,11 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/10000ge10000/epic-kiosk"
-Documentation = "https://github.com/10000ge10000/epic-kiosk"
-Repository = "https://github.com/10000ge10000/epic-kiosk.git"
-Issues = "https://github.com/10000ge10000/epic-kiosk/issues"
-Changelog = "https://github.com/10000ge10000/epic-kiosk/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/N80w1/epic-kiosk"
+Documentation = "https://github.com/N80w1/epic-kiosk"
+Repository = "https://github.com/N80w1/epic-kiosk.git"
+Issues = "https://github.com/N80w1/epic-kiosk/issues"
+Changelog = "https://github.com/N80w1/epic-kiosk/blob/main/CHANGELOG.md"
 
 [tool.black]
 line-length = 100

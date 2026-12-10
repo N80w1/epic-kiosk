@@ -4,8 +4,7 @@
 set -Eeuo pipefail
 # Epic Kiosk - 自动驾驶领取系统（本地部署版）
 # ============================================================
-# GitHub: https://github.com/10000ge10000/epic-kiosk
-# 公益站点: https://epic.910501.xyz/
+# GitHub: https://github.com/N80w1/epic-kiosk
 # ============================================================
 #
 # 使用方式：
@@ -185,7 +184,7 @@ clone_project() {
                 PROJECT_DIR="$PROJECT_DIR/epic-kiosk"
             fi
             print_info "克隆项目到 $PROJECT_DIR ..."
-            git clone -b main https://github.com/10000ge10000/epic-kiosk.git "$PROJECT_DIR"
+            git clone -b main https://github.com/N80w1/epic-kiosk.git "$PROJECT_DIR"
         fi
     else
         # 管道模式：自动创建目录并克隆
@@ -197,7 +196,7 @@ clone_project() {
             cd "$PROJECT_DIR" && git pull origin main 2>/dev/null || print_warning "更新失败，继续使用现有代码"
         else
             print_info "克隆项目..."
-            git clone -b main https://github.com/10000ge10000/epic-kiosk.git "$PROJECT_DIR"
+            git clone -b main https://github.com/N80w1/epic-kiosk.git "$PROJECT_DIR"
         fi
     fi
 
@@ -216,15 +215,15 @@ configure_api_key() {
     echo -e "${GREEN}获取 API Key 步骤：${NC}"
     echo ""
     echo -e "${CYAN}1. 访问 SiliconFlow 分享链接${NC}"
-    echo -e "   ${YELLOW}https://cloud.siliconflow.cn/i/OVI2n57p${NC}"
+    echo -e "   ${YELLOW}https://cloud.siliconflow.cn/${NC}"
     echo ""
     echo -e "${CYAN}2. 登录 SiliconFlow 账号${NC}"
     echo "   如果页面要求验证，请按 SiliconFlow 当前流程完成验证"
     echo ""
     echo -e "${CYAN}3. 创建 API Key${NC}"
     echo "   进入 API Key 管理页创建新密钥"
-    echo "   访问 https://cloud.siliconflow.cn/i/OVI2n57p"
-    echo "   复制生成的密钥（通常以 sk- 开头）；通过分享链接注册认证后，双方可获得 16 元代金券"
+    echo "   访问 https://cloud.siliconflow.cn/"
+    echo "   复制生成的密钥（通常以 sk- 开头）"
     echo ""
 
     # 检查 .env 是否已配置 API_KEY
@@ -286,12 +285,10 @@ deploy_service() {
         install -d -m 0700 "$secret_dir"
         printf '%s' "$API_KEY" > "$secret_dir/captcha_siliconflow_api_key"
         sed -i '/^API_KEY=/d' .env
-        if [ ! -s "$secret_dir/captcha_nvidia_api_key" ]; then
-            read -s -p "请输入 NVIDIA API Key: " nvidia_key < /dev/tty
-            echo ""
-            [ -n "$nvidia_key" ] || { print_error "NVIDIA API Key 不能为空"; exit 1; }
-            printf '%s' "$nvidia_key" > "$secret_dir/captcha_nvidia_api_key"
-        fi
+        # 其余 secret 文件建空占位，避免 compose 因文件缺失报错；用到时再填真实 Key
+        for f in captcha_nvidia_api_key captcha_gemini_api_key; do
+            [ -e "$secret_dir/$f" ] || install -m 0600 /dev/null "$secret_dir/$f"
+        done
         [ -s "$secret_dir/internal_api_token" ] || openssl rand -hex 32 > "$secret_dir/internal_api_token"
         if [ ! -s "$secret_dir/epic_credential_keys" ]; then
             openssl rand -base64 32 | tr '+/' '-_' | tr -d '\n' > "$secret_dir/epic_credential_keys"
@@ -366,8 +363,7 @@ show_complete() {
     echo "  更新代码: cd $PROJECT_DIR && git pull && docker compose up -d --build"
     echo ""
     echo -e "${CYAN}相关链接:${NC}"
-    echo "  公益站点: https://epic.910501.xyz/"
-    echo "  GitHub: https://github.com/10000ge10000/epic-kiosk"
+    echo "  GitHub: https://github.com/N80w1/epic-kiosk"
     echo "  B 站: https://space.bilibili.com/59438380"
     echo ""
 }

@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release 版本号"
+        required: true
+        default: "v0.5.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: 校验版本号
+        run: |
+          case "${{ inputs.version }}" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "版本号格式应为 vX.Y.Z"; exit 1 ;;
+          esac
+
+      - name: 构建 web 镜像（验证，不推送）
+        run: docker build -t epic-kiosk-web:local .
+
+      - name: 构建 worker 镜像（验证，不推送）
+        run: docker build -f Dockerfile.worker -t epic-kiosk-worker:local .
+
+      - name: 打包源码与部署文件
+        run: |
+          VERSION="${{ inputs.version }}"
+          git archive --format=tar.gz --prefix="epic-kiosk-${VERSION}/" -o "epic-kiosk-${VERSION}-source.tar.gz" HEAD
+          tar -czf "epic-kiosk-${VERSION}-deploy.tar.gz" docker-compose.yml .env.example install.sh README.md docs
+
+      - name: 发布 Release 并只保留最新版
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${{ inputs.version }}"
+          gh release delete "$VERSION" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$VERSION" \
+            "epic-kiosk-${VERSION}-source.tar.gz" \
+            "epic-kiosk-${VERSION}-deploy.tar.gz" \
+            --title "epic-kiosk ${VERSION}" \
+            --notes "自部署版：默认直连出口（PROXY_MODE=direct），代理池可选。部署见 README，验证码模型 Key 自行填写到 secret 文件。"
+          for tag in $(gh release list --limit 100 --json tagName --jq '.[].tagName'); do
+            if [ "$tag" != "$VERSION" ]; then
+              gh release delete "$tag" --yes --cleanup-tag
+            fi
+          done

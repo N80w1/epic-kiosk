@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.12.16-slim
 
 WORKDIR /app
 
@@ -34,21 +34,21 @@ RUN apt-get update && apt-get install -y \
 RUN groupadd --gid 1002 app && useradd --uid 1002 --gid 1002 --create-home app
 
 # 安装 uv
-RUN pip install --no-cache-dir uv
+RUN pip install --no-cache-dir uv==0.9.5
 
 # 先复制依赖清单，业务源码放在浏览器依赖层之后，避免每次改代码都重装浏览器。
 COPY pyproject.toml ./
 
 # 安装 Python 依赖
 RUN uv pip install --system --no-cache \
-    apscheduler>=3.11.0 \
-    pydantic-settings>=2.8.1 \
+    apscheduler==3.11.3 \
+    pydantic-settings==2.11.0 \
     "hcaptcha-challenger[camoufox]==0.19.0" \
     "camoufox[geoip]==0.4.11" \
     "playwright==1.56.0" \
-    cryptography \
-    redis \
-    requests
+    cryptography==49.0.0 \
+    redis==8.0.1 \
+    requests==2.32.5
 
 # Epic 结账页的 hCaptcha payload/iframe 到达时间不稳定。
 # hcaptcha-challenger 0.19.0 对当前 Epic 新结账 iframe 偏激进：
