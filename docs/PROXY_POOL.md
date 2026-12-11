@@ -10,7 +10,13 @@
 2. `worker` 取任务后调用 `get_warp_index_for_email()`：按邮箱 SHA-256 哈希稳定分配一个槽位。
 3. `ensure_warp_ready()` 从该槽位开始依次探测：TCP 连通 → 请求 `api.ipify.org` 获取真实出口 IP → 跳过 Redis 中拉黑的 IP。
 4. 任务失败重试时 `next_retry_warp_index()` 自动顺延到下一个槽位，避免反复撞同一个出口。
-5. 浏览器任务把选中的 `http://host:port` 注入 `HTTP_PROXY` / `HTTPS_PROXY`；`app/deploy.py` 再把它传给 Camoufox。
+5. 浏览器任务把选中的代理 URL（带账号密码时为 `http://user:pass@host:port`）注入 `HTTP_PROXY` / `HTTPS_PROXY`；`app/deploy.py` 再把它传给 Camoufox。
+
+带账号密码的外部 HTTP 代理（如 VPS 上转出来的 HTTP 入口、买的住宅代理）：在单个 pool 条目里加可选的 `username` / `password` 字段，特殊字符自动 URL 编码，账号密码不会写入日志：
+
+```json
+[{"name": "external", "host": "proxy.example.com", "start_port": 8080, "count": 1, "username": "user", "password": "pass"}]
+```
 
 配置 `PROXY_POOLS_JSON` 后启用多池扁平调度；不配置则保持旧的 primary/fallback 两段式逻辑。
 
@@ -25,6 +31,7 @@
 
 - 数组顺序就是优先级顺序；每个元素是一个代理容器。
 - `start_port` 到 `start_port + count - 1` 是连续监听端口。
+- 可选 `username` / `password`：给需要账号密码的外部 HTTP 代理用；不填则保持 `http://host:port`。
 - `count` 必须与实际生成的 mihomo listeners 数量一致；只启用前 N 个时可以小于配置总数（金丝雀发布）。
 - 总槽位数为所有 `count` 之和，账号按邮箱哈希分布到整个槽位空间。
 

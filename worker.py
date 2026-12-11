@@ -14,6 +14,7 @@ import traceback
 import queue
 import threading
 import hashlib
+from urllib.parse import quote
 from contextlib import suppress
 from pathlib import Path
 
@@ -108,6 +109,9 @@ def _load_proxy_slots() -> list[dict]:
     配置示例（按优先级排列）：
         [{"name":"warp","host":"zen-warp-1","start_port":19000,"count":16},
          {"name":"airport","host":"epic-airport-proxy","start_port":19200,"count":61}]
+    外部 HTTP 代理示例（带账号密码，如 VPS 上转出来的 HTTP 入口或买的住宅代理）：
+        [{"name":"external","host":"proxy.example.com","start_port":8080,"count":1,
+          "username":"user","password":"pass"}]
     未配置时返回空列表，保持旧版 primary/fallback 两段式逻辑。
     """
     raw = os.getenv("PROXY_POOLS_JSON", "").strip()
@@ -125,6 +129,9 @@ def _load_proxy_slots() -> list[dict]:
             continue
         name = str(pool.get("name") or "proxy")
         host = str(pool.get("host") or "").strip()
+        username = str(pool.get("username") or "").strip()
+        # 密码原样保留：首尾空格也可能是密码的一部分。
+        password = str(pool.get("password") or "")
         start = int(pool.get("start_port", 0))
         count = max(0, int(pool.get("count", 0)))
         if not host or count <= 0:
@@ -134,8 +141,28 @@ def _load_proxy_slots() -> list[dict]:
             if key in seen:
                 continue
             seen.add(key)
-            slots.append({"pool": name, "host": host, "port": start + offset})
+            slots.append(
+                {
+                    "pool": name,
+                    "host": host,
+                    "port": start + offset,
+                    "username": username,
+                    "password": password,
+                }
+            )
     return slots
+
+
+def _proxy_url(slot: dict) -> str:
+    """拼代理 URL；带账号密码时按 http://user:pass@host:port 编码。"""
+    host = slot["host"]
+    port = int(slot["port"])
+    username = str(slot.get("username") or "")
+    password = str(slot.get("password") or "")
+    if username:
+        auth = quote(username, safe="") + ":" + quote(password, safe="") + "@"
+        return f"http://{auth}{host}:{port}"
+    return f"http://{host}:{port}"
 
 
 PROXY_SLOTS = _load_proxy_slots()
@@ -217,6 +244,14 @@ def set_task_feedback(
 
 def redact_log_line(line: str, email: str = "", password: str = "") -> str:
     safe = line
+    # 先抹代理 URL 里的账号密码：放邮箱规则之前——否则邮箱规则会把
+    # pass@host 误认成邮箱，只抹掉密码、留下用户名。用 *** 做占位，
+    # 这样后续邮箱规则不会再把它当成邮箱处理。
+    safe = re.sub(
+        r"(?i)(https?|socks5?)://[^/\s:@]+:[^/\s:@]+@",
+        r"\1://***@",
+        safe,
+    )
     if email:
         safe = safe.replace(email, f"acct-{account_ref(email)}")
     if password:
@@ -417,14 +452,16 @@ def get_warp_proxy_url(idx: int) -> str:
     if _CURRENT_TASK_PROXY_URL:
         return _CURRENT_TASK_PROXY_URL
     slot = get_proxy_slot(idx)
-    return f"http://{slot['host']}:{slot['port']}"
+    return _proxy_url(slot)
 
 
-def check_proxy_endpoint(host: str, port: int, timeout: int = 5) -> tuple[bool, str]:
+def check_proxy_endpoint(
+    host: str, port: int, timeout: int = 5, username: str = "", password: str = ""
+) -> tuple[bool, str]:
     """
     检测指定代理端点 (host:port) 是否可用并获取其真实出口 IP。
     """
-    proxy_url = f"http://{host}:{port}"
+    proxy_url = _proxy_url({"host": host, "port": port, "username": username, "password": password})
     proxies = {"http": proxy_url, "https": proxy_url}
 
     try:
@@ -456,7 +493,12 @@ def check_proxy_endpoint(host: str, port: int, timeout: int = 5) -> tuple[bool, 
 def check_warp_proxy(idx: int = 0) -> tuple[bool, str]:
     """检测指定槽位出口是否可用（保留向后兼容接口）。"""
     slot = get_proxy_slot(idx)
-    return check_proxy_endpoint(slot["host"], int(slot["port"]))
+    return check_proxy_endpoint(
+        slot["host"],
+        int(slot["port"]),
+        username=str(slot.get("username") or ""),
+        password=str(slot.get("password") or ""),
+    )
 
 
 def quick_probe_endpoint(host: str, port: int, timeout: float = 0.3) -> bool:
@@ -644,7 +686,13 @@ def _ensure_proxy_slots_ready(preferred_index: int = 0) -> ProxyReadinessResult:
         host, port = slot["host"], int(slot["port"])
         if not quick_probe_endpoint(host, port, timeout=0.4):
             continue
-        success, info = check_proxy_endpoint(host, port, timeout=5)
+        success, info = check_proxy_endpoint(
+            host,
+            port,
+            timeout=5,
+            username=str(slot.get("username") or ""),
+            password=str(slot.get("password") or ""),
+        )
         if not success:
             continue
         exit_ip = info
@@ -655,7 +703,7 @@ def _ensure_proxy_slots_ready(preferred_index: int = 0) -> ProxyReadinessResult:
                 f"顺延探测下一个端口... [{step + 1}/{scan_limit}]"
             )
             continue
-        proxy_url = f"http://{host}:{port}"
+        proxy_url = _proxy_url(slot)
         _CURRENT_TASK_PROXY_URL = proxy_url
         print(f"✅ [{slot['pool']}] 命中纯净出口 - IP: {exit_ip} ({host}:{port})")
         _record_proxy_metric(idx, "healthy", exit_ip, slot["pool"], port)
@@ -663,7 +711,7 @@ def _ensure_proxy_slots_ready(preferred_index: int = 0) -> ProxyReadinessResult:
 
     if last_reachable:
         idx, slot, exit_ip = last_reachable
-        proxy_url = f"http://{slot['host']}:{slot['port']}"
+        proxy_url = _proxy_url(slot)
         _CURRENT_TASK_PROXY_URL = proxy_url
         print(
             f"⚠️ [{slot['pool']}] 连续轮换出口均处于风控记录中，"
@@ -688,6 +736,10 @@ def ensure_warp_ready(preferred_index: int = 0) -> ProxyReadinessResult:
     if PROXY_MODE == "direct":
         _CURRENT_TASK_PROXY_URL = ""
         return ProxyReadinessResult(True, preferred_index, "", "direct")
+
+    if PROXY_SLOTS:
+        return _ensure_proxy_slots_ready(preferred_index)
+
     if not os.getenv("HTTP_PROXY") and not os.getenv("HTTPS_PROXY"):
         print("ℹ️ Proxy is not configured; skip readiness check")
         _CURRENT_TASK_PROXY_URL = ""
@@ -698,9 +750,6 @@ def ensure_warp_ready(preferred_index: int = 0) -> ProxyReadinessResult:
                 ex=300,
             )
         return ProxyReadinessResult(True, preferred_index, "", "none")
-
-    if PROXY_SLOTS:
-        return _ensure_proxy_slots_ready(preferred_index)
 
     # ============================================================
     # 阶段 1: 优先扫描 WARP 主池 (Primary Pool: zen-warp-1:19000~19015)
@@ -1712,7 +1761,13 @@ def run_task(task_data):
     env["ENABLE_APSCHEDULER"] = "false"
     env["HTTP_PROXY"] = active_proxy_url
     env["HTTPS_PROXY"] = active_proxy_url
-    env["NO_PROXY"] = env.get("NO_PROXY") or "web,epic-web,redis,epic-redis,localhost,127.0.0.1"
+    # Gemini 验证码请求直连，不走按量计费的代理；api.ipify.org 必须继续走
+    # 代理（它是出口 IP 检查）。无论是否自定义过 NO_PROXY 都补上。
+    _base_no_proxy = env.get("NO_PROXY") or "web,epic-web,redis,epic-redis,localhost,127.0.0.1"
+    _no_proxy_hosts = [h.strip() for h in _base_no_proxy.split(",") if h.strip()]
+    if "generativelanguage.googleapis.com" not in _no_proxy_hosts:
+        _no_proxy_hosts.append("generativelanguage.googleapis.com")
+    env["NO_PROXY"] = ",".join(_no_proxy_hosts)
 
     cmd = ["xvfb-run", "-a", "python3", "app/deploy.py"]
 
