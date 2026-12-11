@@ -1,3 +1,6 @@
+import base64
+import hashlib
+import hmac
 import os
 import time
 import asyncio
@@ -14,9 +17,16 @@ from pathlib import Path
 from urllib.parse import quote
 from contextlib import closing, suppress
 from datetime import datetime, timedelta, timezone
-from fastapi import FastAPI, Request, Header, HTTPException
+from fastapi import FastAPI, Form, Request, Header, HTTPException
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, field_validator
@@ -91,6 +101,25 @@ os.makedirs(MANUAL_LOGIN_DIR, exist_ok=True)
 
 DB_PATH = os.path.join(DATA_DIR, "kiosk.db")
 INTERNAL_API_TOKEN = read_secret("INTERNAL_API_TOKEN", "INTERNAL_API_TOKEN_FILE")
+
+# --- 站点登录（网站入口鉴权，默认关闭）---
+# 启用后，除健康检查、登录/登出页外，所有页面与 API 都要求有效的
+# site_session Cookie；未登录的页面请求 302 跳 /login，API 请求 401。
+# 密码以 salt_hex$pbkdf2_hex 形式存在仓库外的 secret 文件里，
+# 用 PBKDF2-HMAC-SHA256（200000 次）校验；缺 secret 时不锁站。
+SITE_AUTH_ENABLED = os.getenv("SITE_AUTH_ENABLED", "false").lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+SITE_AUTH_USERNAME = os.getenv("SITE_AUTH_USERNAME", "").strip()
+SITE_AUTH_PASSWORD_FILE = os.getenv(
+    "SITE_AUTH_PASSWORD_FILE", "/run/secrets/site_auth_password"
+)
+SITE_AUTH_SESSION_COOKIE = "site_session"
+SITE_AUTH_SESSION_TTL_SECONDS = 30 * 86400
+SITE_AUTH_LOGIN_RATE_PER_MINUTE = 10
 TASK_LOCK_SECONDS = int(os.getenv("TASK_LOCK_SECONDS", "9000"))
 PUBLIC_SITE_URL = os.getenv("PUBLIC_SITE_URL", "http://127.0.0.1:18000").rstrip("/")
 PROXY_MODE = os.getenv("PROXY_MODE", "direct").strip().lower()
@@ -233,6 +262,96 @@ def _require_internal_token(authorization: str | None) -> None:
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
+# --- 站点登录：密码校验与会话 Cookie ---
+_SITE_AUTH_ALLOWLIST = frozenset(
+    {
+        "/health/live",
+        "/health/ready",
+        "/health/version",
+        "/login",
+        "/logout",
+        "/favicon.ico",
+    }
+)
+
+
+def _site_auth_active() -> bool:
+    """站点登录是否生效：开关开 + 用户名已配 + 密码文件存在且非空。缺任何一项都不锁站。"""
+    if not SITE_AUTH_ENABLED or not SITE_AUTH_USERNAME:
+        return False
+    try:
+        return Path(SITE_AUTH_PASSWORD_FILE).stat().st_size > 0
+    except OSError:
+        return False
+
+
+def _site_auth_password_ok(password: str) -> bool:
+    """按 salt_hex$pbkdf2_hex 校验站点密码（PBKDF2-HMAC-SHA256，200000 次）。"""
+    try:
+        raw = Path(SITE_AUTH_PASSWORD_FILE).read_text(encoding="utf-8").strip()
+        salt_hex, expected_hex = raw.split("$", 1)
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(expected_hex)
+    except (OSError, ValueError):
+        return False
+    derived = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 200000)
+    return hmac.compare_digest(derived, expected)
+
+
+def _site_issue_session(username: str) -> str:
+    """签发站点会话：base64url(username.expiry.hmac)，签名 key 取内部令牌。"""
+    expiry = int(time.time()) + SITE_AUTH_SESSION_TTL_SECONDS
+    payload = f"{username}.{expiry}"
+    sig = hmac.new(
+        INTERNAL_API_TOKEN.encode("utf-8"),
+        payload.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return base64.urlsafe_b64encode(f"{payload}.{sig}".encode()).decode("ascii")
+
+
+def _site_verify_session(value: str | None) -> bool:
+    """校验站点会话：签名、过期时间、用户名三者都必须通过。"""
+    if not value or not INTERNAL_API_TOKEN or not SITE_AUTH_USERNAME:
+        return False
+    try:
+        padded = value.encode("ascii") + b"=" * (-len(value) % 4)
+        decoded = base64.urlsafe_b64decode(padded).decode("utf-8")
+        username, expiry_raw, sig = decoded.rsplit(".", 2)
+        expiry = int(expiry_raw)
+    except (ValueError, UnicodeError):
+        return False
+    if expiry < int(time.time()):
+        return False
+    if not hmac.compare_digest(username.encode("utf-8"), SITE_AUTH_USERNAME.encode("utf-8")):
+        return False
+    payload = f"{username}.{expiry}"
+    expected = hmac.new(
+        INTERNAL_API_TOKEN.encode("utf-8"),
+        payload.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(sig, expected)
+
+
+def _site_safe_next(next_url: str | None) -> str:
+    """登录后跳转目标：只允许站内相对路径，防止开放重定向；登录/登出页本身不做目标。"""
+    if not next_url:
+        return "/"
+    path = next_url.split("?", 1)[0]
+    if (
+        not next_url.startswith("/")
+        or next_url.startswith("//")
+        or path in {"/login", "/logout"}
+    ):
+        return "/"
+    return next_url
+
+
+def _site_auth_allowlisted(request: Request) -> bool:
+    return request.url.path.lower() in _SITE_AUTH_ALLOWLIST
+
+
 def _enqueue_task(run_id: str, email: str) -> bool:
     """Atomically deduplicate queued/running work for one account."""
     ref = account_ref(email)
@@ -353,6 +472,23 @@ async def anti_abuse_middleware(request: Request, call_next):
                     status_code=429,
                     content={"status": "rate_limited", "msg": "⏳ 操作过于频繁，请 1 小时后重试"}
                 )
+
+    # --- 站点登录 gate ---
+    # 健康检查、登录/登出页放行；其余请求没有有效 site_session 时，
+    # API 返回 401，页面导航 302 跳 /login（带回跳地址）。
+    if _site_auth_active() and not _site_auth_allowlisted(request):
+        if not _site_verify_session(request.cookies.get(SITE_AUTH_SESSION_COOKIE)):
+            if path.startswith("/api/"):
+                return JSONResponse(
+                    status_code=401,
+                    content={"status": "unauthorized", "msg": "请先登录站点"},
+                )
+            next_url = request.url.path
+            if request.url.query:
+                next_url += "?" + request.url.query
+            return RedirectResponse(
+                url=f"/login?next={quote(next_url, safe='')}", status_code=302
+            )
 
     response = await call_next(request)
     return response
@@ -484,6 +620,75 @@ def health_ready():
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Dependency check failed") from exc
     return {"status": "ready"}
+
+
+# --- 站点登录 ---
+@app.get("/login", response_class=HTMLResponse)
+async def site_login_page(request: Request, next: str = "/"):
+    target = _site_safe_next(next)
+    if _site_auth_active() and _site_verify_session(
+        request.cookies.get(SITE_AUTH_SESSION_COOKIE)
+    ):
+        return RedirectResponse(url=target, status_code=302)
+    if not _site_auth_active():
+        return RedirectResponse(url="/", status_code=302)
+    return templates.TemplateResponse(
+        request, "site_login.html", {"next": target, "error": ""}
+    )
+
+
+@app.post("/login", response_class=HTMLResponse)
+async def site_login_submit(
+    request: Request,
+    username: str = Form(""),
+    password: str = Form(""),
+    next: str = Form("/"),
+):
+    target = _site_safe_next(next)
+    if not _site_auth_active():
+        return RedirectResponse(url=target, status_code=302)
+    # 登录限流：每 IP 每分钟最多 10 次，超了 429。
+    client_ip = request.client.host
+    rate_key = f"site_login_rate:{client_ip}"
+    count = r.incr(rate_key)
+    if count == 1:
+        r.expire(rate_key, 60)
+    if count > SITE_AUTH_LOGIN_RATE_PER_MINUTE:
+        return templates.TemplateResponse(
+            request,
+            "site_login.html",
+            {"next": target, "error": "请求过于频繁，请稍后再试"},
+            status_code=429,
+        )
+    if not (
+        hmac.compare_digest(username.strip(), SITE_AUTH_USERNAME)
+        and _site_auth_password_ok(password)
+    ):
+        return templates.TemplateResponse(
+            request,
+            "site_login.html",
+            {"next": target, "error": "用户名或密码错误"},
+        )
+    response = RedirectResponse(url=target, status_code=302)
+    response.set_cookie(
+        SITE_AUTH_SESSION_COOKIE,
+        _site_issue_session(SITE_AUTH_USERNAME),
+        max_age=SITE_AUTH_SESSION_TTL_SECONDS,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        path="/",
+    )
+    return response
+
+
+@app.get("/logout")
+@app.post("/logout")
+async def site_logout():
+    response = RedirectResponse(url="/login", status_code=302)
+    response.delete_cookie(SITE_AUTH_SESSION_COOKIE, path="/")
+    return response
+
 
 @app.get("/api/admin/health")
 def admin_health(authorization: str | None = Header(default=None)):

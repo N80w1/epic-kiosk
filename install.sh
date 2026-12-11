@@ -286,7 +286,7 @@ deploy_service() {
         printf '%s' "$API_KEY" > "$secret_dir/captcha_siliconflow_api_key"
         sed -i '/^API_KEY=/d' .env
         # 其余 secret 文件建空占位，避免 compose 因文件缺失报错；用到时再填真实 Key
-        for f in captcha_nvidia_api_key captcha_gemini_api_key; do
+        for f in captcha_nvidia_api_key captcha_gemini_api_key site_auth_password; do
             [ -e "$secret_dir/$f" ] || install -m 0600 /dev/null "$secret_dir/$f"
         done
         [ -s "$secret_dir/internal_api_token" ] || openssl rand -hex 32 > "$secret_dir/internal_api_token"

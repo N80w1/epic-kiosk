@@ -46,6 +46,9 @@ services:
       - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-172.22.0.1}
       - INTERNAL_API_TOKEN_FILE=/run/secrets/internal_api_token
       - EPIC_CREDENTIAL_KEYS_FILE=/run/secrets/epic_credential_keys
+      - SITE_AUTH_ENABLED=${SITE_AUTH_ENABLED:-false}
+      - SITE_AUTH_USERNAME=${SITE_AUTH_USERNAME:-}
+      - SITE_AUTH_PASSWORD_FILE=/run/secrets/site_auth_password
       - TASK_LOCK_SECONDS=9000
       - CLAIM_BATCH_SIZE=${CLAIM_BATCH_SIZE:-5}
       - CLAIM_BATCH_INTERVAL_SECONDS=${CLAIM_BATCH_INTERVAL_SECONDS:-600}
@@ -61,6 +64,7 @@ services:
     secrets:
       - internal_api_token
       - epic_credential_keys
+      - site_auth_password
       - captcha_gemini_api_key
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=5)"]
@@ -201,6 +205,8 @@ secrets:
     file: ${INTERNAL_API_TOKEN_PATH:-/dev/null}
   epic_credential_keys:
     file: ${EPIC_CREDENTIAL_KEYS_PATH:-/dev/null}
+  site_auth_password:
+    file: ${SITE_AUTH_PASSWORD_PATH:-/dev/null}
   captcha_nvidia_api_key:
     file: ${CAPTCHA_NVIDIA_API_KEY_PATH:-/dev/null}
   captcha_siliconflow_api_key:
