@@ -31,6 +31,7 @@
 
 - 数组顺序就是优先级顺序；每个元素是一个代理容器。
 - `start_port` 到 `start_port + count - 1` 是连续监听端口。
+- 单端口外部代理可只写 `port`（如 `{"name": "external", "host": "proxy.example.com", "port": 8080, "username": "user", "password": "pass"}`），等价于 `start_port` 为该端口、`count` 为 1；同时写了 `start_port` 时以 `start_port` 为准。
 - 可选 `username` / `password`：给需要账号密码的外部 HTTP 代理用；不填则保持 `http://host:port`。
 - `count` 必须与实际生成的 mihomo listeners 数量一致；只启用前 N 个时可以小于配置总数（金丝雀发布）。
 - 总槽位数为所有 `count` 之和，账号按邮箱哈希分布到整个槽位空间。

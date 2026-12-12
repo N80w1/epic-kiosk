@@ -112,6 +112,8 @@ def _load_proxy_slots() -> list[dict]:
     外部 HTTP 代理示例（带账号密码，如 VPS 上转出来的 HTTP 入口或买的住宅代理）：
         [{"name":"external","host":"proxy.example.com","start_port":8080,"count":1,
           "username":"user","password":"pass"}]
+    单端口代理也可只写 "port":8080（等价于 start_port=8080、count=1）；
+    同时写了 start_port 时以 start_port 为准。
     未配置时返回空列表，保持旧版 primary/fallback 两段式逻辑。
     """
     raw = os.getenv("PROXY_POOLS_JSON", "").strip()
@@ -132,8 +134,9 @@ def _load_proxy_slots() -> list[dict]:
         username = str(pool.get("username") or "").strip()
         # 密码原样保留：首尾空格也可能是密码的一部分。
         password = str(pool.get("password") or "")
-        start = int(pool.get("start_port", 0))
-        count = max(0, int(pool.get("count", 0)))
+        # start_port+count 为标准写法；单端口代理也可只写 port（count 默认 1）。
+        start = int(pool.get("start_port", pool.get("port", 0)) or 0)
+        count = max(0, int(pool.get("count", 1 if pool.get("port") else 0) or 0))
         if not host or count <= 0:
             continue
         for offset in range(count):

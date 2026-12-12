@@ -44,6 +44,22 @@ def test_proxy_slots_load_with_auth(monkeypatch):
     assert slots[1]["port"] == 8081
 
 
+def test_proxy_slots_load_with_single_port(monkeypatch):
+    import worker
+
+    monkeypatch.setenv(
+        "PROXY_POOLS_JSON",
+        '[{"name":"external","host":"proxy.example.com","port":8080,'
+        '"username":"fake-user","password":"fake-pass"}]',
+    )
+    slots = worker._load_proxy_slots()
+    assert len(slots) == 1
+    assert slots[0]["host"] == "proxy.example.com"
+    assert slots[0]["port"] == 8080
+    assert slots[0]["username"] == "fake-user"
+    assert slots[0]["password"] == "fake-pass"
+
+
 def test_redact_strips_proxy_credentials():
     import worker
 
