@@ -934,14 +934,16 @@ JSON Schema:
                 # 提取配置参数
                 config = kwargs.get('config', {})
                 temperature = getattr(config, 'temperature', 0.7) if hasattr(config, 'temperature') else 0.7
-                max_tokens = getattr(config, 'max_output_tokens', 4096) if hasattr(config, 'max_output_tokens') else 4096
+                max_tokens = getattr(config, 'max_output_tokens', 16384) if hasattr(config, 'max_output_tokens') else 16384
 
                 # 提取 response_schema（结构化输出）
                 response_schema = None
                 if hasattr(config, 'response_schema'):
                     response_schema = config.response_schema
                     logger.debug(f"📋 检测到 response_schema: {response_schema.__name__ if hasattr(response_schema, '__name__') else response_schema}")
-                    max_tokens = min(max_tokens if isinstance(max_tokens, int) else 4096, int(os.getenv("CAPTCHA_RESPONSE_MAX_TOKENS", "4096")))
+                    # 思考型模型（如 Gemini 3.x Flash）的推理 token 计入 max_tokens；
+                    # 结构化验证码响应直接以该上限为准，避免被较低的 config 默认值截断 JSON。
+                    max_tokens = int(os.getenv("CAPTCHA_RESPONSE_MAX_TOKENS", "16384"))
                     temperature = min(temperature if isinstance(temperature, (int, float)) else 0.7, 0.2)
 
                 # 提取 system_instruction
@@ -958,7 +960,7 @@ JSON Schema:
                     model=selected_model,
                     messages=messages,
                     temperature=temperature if isinstance(temperature, (int, float)) else 0.7,
-                    max_tokens=max_tokens if isinstance(max_tokens, int) else 4096,
+                    max_tokens=max_tokens if isinstance(max_tokens, int) else 16384,
                     response_schema=response_schema,
                     system_instruction=system_instruction,
                 )
