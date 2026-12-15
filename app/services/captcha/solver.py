@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from dataclasses import dataclass
 from enum import Enum
@@ -100,13 +101,19 @@ def _apply_agentv_patch() -> None:
 
         def patched_init(self, page, agent_config):
             orig_init(self, page, agent_config)
-            # 优化等待 /checkcaptcha/ 结果的超时至 35 秒，避免多图题型超时
+            # 等待 /checkcaptcha/ 结果与单轮执行的超时：上限 60/120 秒，
+            # 可用 HCAPTCHA_RESPONSE_TIMEOUT / HCAPTCHA_EXECUTION_TIMEOUT 调低。
+            # 旧值 35/60 在多图题型下经常等不到响应就判失败；
+            # compose 传入的 90/180 又超过验证码 token 的有效窗口，故在此封顶。
             if hasattr(self, "config"):
-                self.config.RESPONSE_TIMEOUT = 35.0
-                self.config.EXECUTION_TIMEOUT = min(float(getattr(self.config, "EXECUTION_TIMEOUT", 60.0)), 60.0)
+                self.config.RESPONSE_TIMEOUT = min(
+                    float(os.getenv("HCAPTCHA_RESPONSE_TIMEOUT", "60")), 60.0
+                )
+                self.config.EXECUTION_TIMEOUT = min(
+                    float(os.getenv("HCAPTCHA_EXECUTION_TIMEOUT", "120")), 120.0
+                )
             self._total_challenge_rounds = 0
             self._solve_attempt_count = 0
-            import os
             os.environ["HCAPTCHA_SOLVE_MAX_ATTEMPTS"] = "15"
 
         async def _is_challenge_active(page: Any) -> bool:
@@ -287,7 +294,7 @@ def _apply_agentv_patch() -> None:
 
             # 2. 检查结果：双轨并行轮询（响应队列 vs 弹窗关闭状态）
             logger.debug("开始检测验证码响应与弹窗状态...")
-            response_timeout = min(float(self.config.RESPONSE_TIMEOUT), 35.0)
+            response_timeout = float(self.config.RESPONSE_TIMEOUT)
             deadline = asyncio.get_running_loop().time() + response_timeout
 
             while asyncio.get_running_loop().time() < deadline:
