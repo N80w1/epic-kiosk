@@ -1662,12 +1662,11 @@ def get_system_stats():
     """公开统计只返回聚合数字，不暴露心跳、出口健康、周期明细等运维字段。"""
     with closing(connect(DB_PATH)) as conn:
         total_accounts = conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] + ACCOUNT_TOTAL_OFFSET
+        # accounts 表里只放已验证入库的账号（待验证在 pending），
+        # 有效账号就是 accounts 行数；旧口径按领取日志数，没领过
+        # 的新账号会显示 0，误导。
         verified_accounts = conn.execute(
-            """
-            SELECT COUNT(DISTINCT l.email)
-            FROM logs l
-            INNER JOIN accounts a ON l.email = a.email
-            """
+            "SELECT COUNT(*) FROM accounts"
         ).fetchone()[0] + ACCOUNT_VERIFIED_OFFSET
         today = datetime.now().strftime("%Y-%m-%d")
         today_claims = conn.execute(
