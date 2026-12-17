@@ -397,7 +397,19 @@ async def anti_abuse_middleware(request: Request, call_next):
     # 线上单 IP 已经打进去 7554 次，而此前限流只覆盖下面两个写入口。
     # 读接口用宽松得多的配额，只挡住明显的滥用。
     # 高频轻量 Redis 读接口（活跃大厅日志）不计入重型 SQL 接口配额，使用独立防护。
-    if request.url.path == "/api/active_task/logs":
+    if request.url.path.startswith("/api/manual_login/"):
+        # 人工登录实时鼠标流约 25 次/秒，通用读配额会误杀并连带
+        # 主页 system_stats 一起 429。给它独立的宽松配额，只挡滥用。
+        manual_key = f"rate_manual:{request.client.host}"
+        manual_count = r.incr(manual_key)
+        if manual_count == 1:
+            r.expire(manual_key, 60)
+        if manual_count > 3000:
+            return JSONResponse(
+                status_code=429,
+                content={"status": "rate_limited", "msg": "⏳ 请求过于频繁，请稍后重试"},
+            )
+    elif request.url.path == "/api/active_task/logs":
         log_key = f"rate_log_read:{request.client.host}"
         log_count = r.incr(log_key)
         if log_count == 1:
