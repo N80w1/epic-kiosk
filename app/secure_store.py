@@ -147,7 +147,7 @@ def ensure_schema(db_path: str) -> None:
             CREATE TABLE IF NOT EXISTS task_runs (
                 run_id TEXT PRIMARY KEY,
                 email TEXT NOT NULL,
-                mode TEXT NOT NULL CHECK(mode IN ('verify', 'claim')),
+                mode TEXT NOT NULL CHECK(mode IN ('verify', 'claim', 'manual_verify')),
                 state TEXT NOT NULL,
                 access_token_hash TEXT NOT NULL,
                 attempt INTEGER NOT NULL DEFAULT 0,
@@ -228,6 +228,58 @@ def ensure_schema(db_path: str) -> None:
             );
             """
         )
+        _migrate_task_runs_mode_check(conn)
+
+
+def _migrate_task_runs_mode_check(conn: sqlite3.Connection) -> None:
+    """旧库 task_runs 的 CHECK 不含 manual_verify，SQLite 不能改 CHECK，
+    只能重建表。pending_credentials 等子表以表名引用 task_runs，
+    关外键后建新表、拷数据、删旧表、改名，子表引用自动指向新表。"""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='task_runs'"
+    ).fetchone()
+    if not row or "manual_verify" in (row[0] or ""):
+        return
+    columns = [r[1] for r in conn.execute('PRAGMA table_info("task_runs")')]
+    column_list = ", ".join(f'"{name}"' for name in columns)
+    conn.execute("PRAGMA foreign_keys=OFF")
+    try:
+        conn.execute(
+            """
+            CREATE TABLE task_runs_new (
+                run_id TEXT PRIMARY KEY,
+                email TEXT NOT NULL,
+                mode TEXT NOT NULL CHECK(mode IN ('verify', 'claim', 'manual_verify')),
+                state TEXT NOT NULL,
+                access_token_hash TEXT NOT NULL,
+                attempt INTEGER NOT NULL DEFAULT 0,
+                parent_run_id TEXT,
+                retry_data TEXT NOT NULL DEFAULT '{}',
+                error_type TEXT,
+                status_message TEXT,
+                hint TEXT,
+                created_at TEXT NOT NULL,
+                started_at TEXT,
+                finished_at TEXT,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY(parent_run_id) REFERENCES task_runs(run_id)
+            )
+            """
+        )
+        conn.execute(
+            f"INSERT INTO task_runs_new ({column_list}) SELECT {column_list} FROM task_runs"
+        )
+        conn.execute("DROP TABLE task_runs")
+        conn.execute("ALTER TABLE task_runs_new RENAME TO task_runs")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_task_runs_email_created "
+            "ON task_runs(email, created_at DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_task_runs_state ON task_runs(state)"
+        )
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON")
 
 
 @dataclass(frozen=True)
@@ -270,7 +322,7 @@ def create_task_run(
     attempt: int = 0,
 ) -> tuple[str, str]:
     email = normalize_email(email)
-    if mode not in {"verify", "claim"}:
+    if mode not in {"verify", "claim", "manual_verify"}:
         raise ValueError("Unsupported task mode")
     run_id = str(uuid.uuid4())
     access_token = secrets.token_urlsafe(32)
@@ -436,21 +488,18 @@ def account_for_token(db_path: str, token: str) -> sqlite3.Row | None:
     return row
 
 
-def confirm_pending_account(db_path: str, run_id: str, token: str) -> str:
-    row = task_for_token(db_path, run_id, token)
-    if not row or row["mode"] != "verify" or row["state"] != "succeeded":
-        raise PermissionError("Task cannot be confirmed")
-    profile_id = str(uuid.uuid4())
+def _confirm_pending_row(db_path: str, row: sqlite3.Row) -> str:
+    """把 succeeded 任务的 pending 凭据转入 accounts 并删 pending。
+    token 版与 worker 内部版共用，避免两份入库逻辑漂移。"""
     with connect(db_path) as conn:
         pending = conn.execute(
-            "SELECT * FROM pending_credentials WHERE run_id=?", (run_id,)
+            "SELECT * FROM pending_credentials WHERE run_id=?", (row["run_id"],)
         ).fetchone()
         if not pending:
             raise KeyError("Pending credential does not exist")
         if pending["expires_at"] <= utc_now():
-            conn.execute("DELETE FROM pending_credentials WHERE run_id=?", (run_id,))
+            conn.execute("DELETE FROM pending_credentials WHERE run_id=?", (row["run_id"],))
             raise PermissionError("Pending credential has expired")
-        profile_id = pending["profile_id"]
         conn.execute(
             """
             INSERT INTO accounts (
@@ -466,11 +515,28 @@ def confirm_pending_account(db_path: str, run_id: str, token: str) -> str:
             (
                 row["email"],
                 pending["credential_ciphertext"],
-                profile_id,
+                pending["profile_id"],
             ),
         )
-        conn.execute("DELETE FROM pending_credentials WHERE run_id=?", (run_id,))
+        conn.execute("DELETE FROM pending_credentials WHERE run_id=?", (row["run_id"],))
     return row["email"]
+
+
+def confirm_pending_account(db_path: str, run_id: str, token: str) -> str:
+    row = task_for_token(db_path, run_id, token)
+    if not row or row["mode"] not in {"verify", "manual_verify"} or row["state"] != "succeeded":
+        raise PermissionError("Task cannot be confirmed")
+    return _confirm_pending_row(db_path, row)
+
+
+def confirm_pending_account_internal(db_path: str, run_id: str) -> str:
+    """worker 内部自动入库：人工解题登录成功后无 token 直接确认。
+    只接受 manual_verify 且 succeeded 的任务，pending 过期同样拒绝。"""
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT * FROM task_runs WHERE run_id=?", (run_id,)).fetchone()
+    if not row or row["mode"] != "manual_verify" or row["state"] != "succeeded":
+        raise PermissionError("Task cannot be confirmed")
+    return _confirm_pending_row(db_path, row)
 
 
 def record_game_result(

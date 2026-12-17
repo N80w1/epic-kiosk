@@ -171,6 +171,9 @@ init_db()
 class Account(BaseModel):
     email: str
     password: str
+    # True = 人工解题添加：开远程浏览器让用户自己完成登录/验证码，
+    # 成功后自动入库；False = 现有自动验证。
+    manual: bool = False
 
     @field_validator("email")
     @classmethod
@@ -750,19 +753,37 @@ def deposit(account: Account, request: Request):
             r.setex(f"ban:{client_ip}", 86400 * 7, "1")
             return {"status": "banned", "msg": "🚫 检测到异常行为，此 IP 已被封禁"}
 
-    # 3. 提交任务
+    # 3. 提交任务（自动验证 / 人工解题添加二选一，校验逻辑一致）
+    mode = "manual_verify" if account.manual else "verify"
     run_id, access_token = create_task_run(
-        DB_PATH, cipher, email, "verify", password=password
+        DB_PATH, cipher, email, mode, password=password
     )
+    if account.manual:
+        # 预先登记人工会话 owner/status，用户跳转过去时页面不会 404；
+        # TTL 覆盖排队+会话(默认1200s)+结果查看余量，worker 子进程会刷新。
+        manual_ttl = int(os.getenv("MANUAL_LOGIN_TTL_SECONDS", "1200")) + 900
+        r.setex(f"manual_login:owner:{run_id}", manual_ttl, email)
+        r.setex(
+            f"manual_login:status:{run_id}",
+            manual_ttl,
+            json.dumps(
+                {"status": "starting", "msg": "正在启动远程登录浏览器..."},
+                ensure_ascii=False,
+            ),
+        )
     if not _enqueue_task(run_id, email):
         update_task(DB_PATH, run_id, state="failed", error_type="duplicate_task")
         return {"status": "busy", "msg": "⏳ 该账号有任务正在执行中，请稍后再试"}
-    return {
+    response = {
         "status": "queued",
         "msg": "✅ 任务已加入队列",
         "task_id": run_id,
         "access_token": access_token,
     }
+    if account.manual:
+        response["msg"] = "✅ 人工解题会话已创建，正在打开远程浏览器"
+        response["manual_login_url"] = f"/manual-login/{run_id}"
+    return response
 
 def _manual_session_ok(session_id: str) -> bool:
     return len(session_id) >= 16 and bool(r.exists(f"manual_login:owner:{session_id}"))

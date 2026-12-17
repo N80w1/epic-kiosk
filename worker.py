@@ -22,6 +22,7 @@ from app.alerts import send_alert
 from app.secure_store import (
     CredentialCipher,
     account_ref,
+    confirm_pending_account_internal,
     connect,
     cycle_run_dispatch_status,
     load_task_context,
@@ -1724,7 +1725,8 @@ def run_task(task_data):
     with suppress(Exception):
         r.set("active_task:info", json.dumps(task_info, ensure_ascii=False), ex=TASK_LOCK_SECONDS)
         r.delete("active_task:logs")
-        start_line = f"[acct-{ref}] 🚀 任务启动 (模式: {'账号验证' if mode == 'verify' else '周免领取'})"
+        mode_label = {"verify": "账号验证", "manual_verify": "人工解题添加"}.get(mode, "周免领取")
+        start_line = f"[acct-{ref}] 🚀 任务启动 (模式: {mode_label})"
         record_task_log(run_id, start_line)
 
     set_task_feedback(task_data, status="🚀 初始化环境...", state="running")
@@ -1738,6 +1740,20 @@ def run_task(task_data):
 
     if not is_ready:
         record_proxy_pool_failure()
+        if mode == "manual_verify":
+            # 人工模式失败一次就停：用户还在页面前等着，绝不自动重试第二次。
+            set_task_feedback(
+                task_data,
+                status="❌ 网络出口不可用，人工解题添加已取消",
+                result="fail",
+                hint="请稍后重新发起人工解题添加",
+                state="failed",
+                error_type="manual_failed",
+            )
+            print(f"Task failed: run_id={run_id} error=proxy_unavailable manual no-retry")
+            with suppress(Exception):
+                r.delete("active_task:info")
+            return
         scheduled = schedule_failure_retry(task_data, "proxy_unavailable", warp_index)
         print(f"Task deferred={scheduled}: run_id={run_id} error=proxy_unavailable")
         with suppress(Exception):
@@ -1751,6 +1767,11 @@ def run_task(task_data):
     env["EPIC_PROFILE_ID"] = profile_id
     if mode == "verify":
         env["EPIC_VERIFY_ONLY"] = "1"
+    is_manual = mode == "manual_verify"
+    manual_ttl = int(os.getenv("MANUAL_LOGIN_TTL_SECONDS", "1200"))
+    if is_manual:
+        env["MANUAL_LOGIN_SESSION_ID"] = run_id
+        env["MANUAL_LOGIN_TTL_SECONDS"] = str(manual_ttl)
     target_games = task_data.get("retry_data", {}).get("target_games")
     if isinstance(target_games, list) and target_games:
         env["EPIC_TARGET_GAMES_JSON"] = json.dumps(target_games, ensure_ascii=False)
@@ -1772,7 +1793,14 @@ def run_task(task_data):
         _no_proxy_hosts.append("generativelanguage.googleapis.com")
     env["NO_PROXY"] = ",".join(_no_proxy_hosts)
 
-    cmd = ["xvfb-run", "-a", "python3", "app/deploy.py"]
+    cmd = (
+        ["xvfb-run", "-a", "python3", "-m", "app.manual_login"]
+        if is_manual
+        else ["xvfb-run", "-a", "python3", "app/deploy.py"]
+    )
+    # 人工会话子进程超时 = 会话 TTL + 180 秒收尾余量；自动任务仍用任务硬超时。
+    process_timeout = manual_ttl + 180 if is_manual else TASK_TIMEOUT_SECONDS
+    manual_result = None
 
     is_login_success = False
     has_critical_error = False
@@ -1794,7 +1822,7 @@ def run_task(task_data):
             bufsize=1, start_new_session=True
         )
 
-        for line in iter_process_output(process, TASK_TIMEOUT_SECONDS):
+        for line in iter_process_output(process, process_timeout):
             line = line.strip()
             if not line: continue
 
@@ -1839,6 +1867,13 @@ def run_task(task_data):
                             is_fatal_failure = True
 
                     continue
+
+            # 人工解题会话结果（格式: MANUAL_LOGIN_RESULT:success|cancelled|expired）
+            if "MANUAL_LOGIN_RESULT:" in line:
+                match = re.search(r"MANUAL_LOGIN_RESULT:(\w+)", line)
+                if match:
+                    manual_result = match.group(1)
+                continue
 
             # 解析最终错误类型（格式: ❌ FINAL_ERROR:xxx）
             if "FINAL_ERROR:" in line:
@@ -1896,8 +1931,8 @@ def run_task(task_data):
                     print(f"⚠️ 无法解析游戏结果: {exc}")
                 continue
 
-            # 🛑 致命错误 A: 无法获取 Cookie
-            if "context cookies is not available" in line:
+            # 🛑 致命错误 A: 无法获取 Cookie（人工模式不走核弹，用户自己在页面上操作）
+            if not is_manual and "context cookies is not available" in line:
                 set_task_feedback(
                     task_data,
                     status="❌ 登录失败：无效账号",
@@ -1910,8 +1945,8 @@ def run_task(task_data):
                 nuke_account_immediately(email, profile_id)
                 return
 
-            # 🛑 致命错误 B: 密码错误（兼容旧日志格式）
-            if "invalid_account_credentials" in line or "账号或密码错误" in line:
+            # 🛑 致命错误 B: 密码错误（兼容旧日志格式；人工模式不核弹）
+            if not is_manual and ("invalid_account_credentials" in line or "账号或密码错误" in line):
                 set_task_feedback(
                     task_data,
                     status="❌ 密码错误",
@@ -1988,6 +2023,55 @@ def run_task(task_data):
 
         # 正常结束，执行常规瘦身
         clean_user_profile(profile_id)
+
+        if is_manual:
+            # 人工模式只认 MANUAL_LOGIN_RESULT，任何结果都不自动重试。
+            if manual_result == "success":
+                set_task_feedback(
+                    task_data,
+                    status="✅ 人工登录成功，账号已入库",
+                    result="success",
+                    state="succeeded",
+                )
+                try:
+                    confirm_pending_account_internal(DB_PATH, run_id)
+                    print(f"Manual verify confirmed: run_id={run_id} account={ref}")
+                except Exception as exc:
+                    # 登录态已在 profile 里，入库失败只提示重新提交，不改终态。
+                    print(f"Manual verify confirm failed: run_id={run_id} type={type(exc).__name__}")
+                    set_task_feedback(
+                        task_data,
+                        status="⚠️ 人工登录成功，但账号入库失败，请重新提交一次",
+                        result="success",
+                        state="succeeded",
+                    )
+            elif manual_result == "cancelled":
+                set_task_feedback(
+                    task_data,
+                    status="❌ 已取消人工解题添加",
+                    result="fail",
+                    state="failed",
+                    error_type="manual_cancelled",
+                )
+            elif manual_result == "expired":
+                set_task_feedback(
+                    task_data,
+                    status="❌ 人工登录会话已过期",
+                    result="fail",
+                    hint="请重新发起人工解题添加",
+                    state="failed",
+                    error_type="manual_expired",
+                )
+            else:
+                set_task_feedback(
+                    task_data,
+                    status="❌ 人工解题添加失败",
+                    result="fail",
+                    hint="请重新发起人工解题添加",
+                    state="failed",
+                    error_type="manual_failed",
+                )
+            return
 
         # 先把本轮已经领到的游戏入库，再判断是否要早退重试。
         # 此前下面三个早退分支都排在 report_success 之前就 return，于是走重试路径时
@@ -2194,8 +2278,19 @@ def run_task(task_data):
             )
 
     except subprocess.TimeoutExpired:
-        print(f"Task hard timeout: run_id={run_id} limit={TASK_TIMEOUT_SECONDS}s")
-        schedule_failure_retry(task_data, "task_deadline", warp_index)
+        print(f"Task hard timeout: run_id={run_id} limit={process_timeout}s")
+        if is_manual:
+            # 人工模式超时即过期，绝不自动重试第二次。
+            set_task_feedback(
+                task_data,
+                status="❌ 人工登录会话已过期",
+                result="fail",
+                hint="请重新发起人工解题添加",
+                state="failed",
+                error_type="manual_expired",
+            )
+        else:
+            schedule_failure_retry(task_data, "task_deadline", warp_index)
     except Exception as e:
         print(f"Task error: run_id={run_id} type={type(e).__name__}")
         traceback.print_exc()

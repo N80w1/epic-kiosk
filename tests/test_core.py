@@ -8,10 +8,14 @@ from cryptography.fernet import Fernet
 from app.secure_store import (
     CredentialCipher,
     account_for_token,
+    confirm_pending_account_internal,
     connect,
+    create_task_run,
     ensure_schema,
+    get_account,
     hash_token,
     issue_account_token,
+    update_task,
 )
 
 
@@ -132,3 +136,115 @@ def test_manual_login_status_hides_email(main_module):
     payload = main_module.manual_login_status(session)
     assert "email" not in payload
     assert payload["status"] == "ready"
+
+
+def _cipher():
+    return CredentialCipher([Fernet.generate_key().decode()])
+
+
+def test_manual_verify_task_creates_pending(tmp_path):
+    db = _db(tmp_path)
+    run_id, _token = create_task_run(
+        db, _cipher(), "user@example.com", "manual_verify", password="pw-123456"
+    )
+    with connect(db) as conn:
+        task = conn.execute(
+            "SELECT mode, state FROM task_runs WHERE run_id=?", (run_id,)
+        ).fetchone()
+        pending = conn.execute(
+            "SELECT email FROM pending_credentials WHERE run_id=?", (run_id,)
+        ).fetchone()
+    assert task["mode"] == "manual_verify"
+    assert task["state"] == "queued"
+    assert pending["email"] == "user@example.com"
+
+
+def test_confirm_pending_account_internal_success(tmp_path):
+    db = _db(tmp_path)
+    cipher = _cipher()
+    run_id, _token = create_task_run(
+        db, cipher, "user@example.com", "manual_verify", password="pw-123456"
+    )
+    update_task(db, run_id, state="succeeded")
+    assert confirm_pending_account_internal(db, run_id) == "user@example.com"
+    account = get_account(db, "user@example.com")
+    assert account is not None
+    assert cipher.decrypt(account["credential_ciphertext"]) == "pw-123456"
+    with connect(db) as conn:
+        pending = conn.execute(
+            "SELECT 1 FROM pending_credentials WHERE run_id=?", (run_id,)
+        ).fetchone()
+    assert pending is None
+
+
+def test_confirm_pending_account_internal_rejects_non_succeeded(tmp_path):
+    db = _db(tmp_path)
+    run_id, _token = create_task_run(
+        db, _cipher(), "user@example.com", "manual_verify", password="pw-123456"
+    )
+    # queued 状态不得入库
+    with pytest.raises(PermissionError):
+        confirm_pending_account_internal(db, run_id)
+    update_task(db, run_id, state="failed", error_type="manual_cancelled")
+    with pytest.raises(PermissionError):
+        confirm_pending_account_internal(db, run_id)
+    assert get_account(db, "user@example.com") is None
+
+
+def test_confirm_pending_account_internal_rejects_verify_mode(tmp_path):
+    db = _db(tmp_path)
+    run_id, _token = create_task_run(
+        db, _cipher(), "user@example.com", "verify", password="pw-123456"
+    )
+    update_task(db, run_id, state="succeeded")
+    with pytest.raises(PermissionError):
+        confirm_pending_account_internal(db, run_id)
+
+
+def test_old_schema_migrates_mode_check(tmp_path):
+    # 模拟 v0.5.6 旧库：task_runs CHECK 不含 manual_verify，ensure_schema 应重建表
+    import sqlite3
+
+    db = str(tmp_path / "old.db")
+    conn = sqlite3.connect(db)
+    conn.execute(
+        """
+        CREATE TABLE task_runs (
+            run_id TEXT PRIMARY KEY,
+            email TEXT NOT NULL,
+            mode TEXT NOT NULL CHECK(mode IN ('verify', 'claim')),
+            state TEXT NOT NULL,
+            access_token_hash TEXT NOT NULL,
+            attempt INTEGER NOT NULL DEFAULT 0,
+            parent_run_id TEXT,
+            retry_data TEXT NOT NULL DEFAULT '{}',
+            error_type TEXT,
+            status_message TEXT,
+            hint TEXT,
+            created_at TEXT NOT NULL,
+            started_at TEXT,
+            finished_at TEXT,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY(parent_run_id) REFERENCES task_runs(run_id)
+        )
+        """
+    )
+    conn.execute(
+        "INSERT INTO task_runs (run_id, email, mode, state, access_token_hash,"
+        " created_at, updated_at) VALUES ('r1', 'user@example.com', 'claim',"
+        " 'failed', 'h', '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00')"
+    )
+    conn.commit()
+    conn.close()
+
+    ensure_schema(db)
+    run_id, _token = create_task_run(
+        db, _cipher(), "user@example.com", "manual_verify", password="pw-123456"
+    )
+    with connect(db) as conn:
+        rows = {
+            row["run_id"]: row["mode"]
+            for row in conn.execute("SELECT run_id, mode FROM task_runs")
+        }
+    assert rows["r1"] == "claim"
+    assert rows[run_id] == "manual_verify"

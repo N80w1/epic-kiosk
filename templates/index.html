@@ -265,7 +265,8 @@
                             <div class="field-group"><label class="field-label" for="d_email">Epic 邮箱</label><input id="d_email" class="field-input" type="email" autocomplete="username" placeholder="name@example.com" required></div>
                             <div class="field-group"><label class="field-label" for="d_password">Epic 密码</label><div class="password-field"><input id="d_password" class="field-input" type="password" autocomplete="current-password" placeholder="仅用于自动登录验证" required><button type="button" class="password-toggle" onclick="togglePwd('d_password', this)" title="显示密码" aria-label="显示密码"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 0c-1.5 4-4.5 6-9 6s-7.5-2-9-6c1.5-4 4.5-6 9-6s7.5 2 9 6Z"></path></svg></button></div><span class="field-hint">仅在提交验证时使用；启动后密码输入框会清空。</span></div>
                             <div class="form-options"><input id="remember_email" class="custom-checkbox" type="checkbox"><label for="remember_email">在此设备记住邮箱</label></div>
-                            <div class="button-row"><button id="btn-deposit" class="btn btn-primary" type="submit"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M8 5v14l11-7z"></path></svg><span>启动引擎</span></button><button id="btn-delete" class="btn btn-secondary" type="button" onclick="deleteAccount()">停止托管并删除账号数据</button></div>
+                            <div class="button-row"><button id="btn-deposit" class="btn btn-primary" type="submit"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M8 5v14l11-7z"></path></svg><span>启动引擎</span></button><button id="btn-manual" class="btn btn-secondary" type="button" onclick="startManualVerify()">人工解题添加</button><button id="btn-delete" class="btn btn-secondary" type="button" onclick="deleteAccount()">停止托管并删除账号数据</button></div>
+                            <span class="field-hint">自动解题过不了验证码时，点「人工解题添加」：会打开服务器上的远程浏览器，你自己完成 Epic 登录和验证码，成功后账号自动入库。</span>
                         </div>
                     </form>
                     <aside id="status-panel-wrapper" class="task-deck" aria-labelledby="task-panel-title">
@@ -629,7 +630,18 @@
             }
             await executeStartVerify();
         }
-        async function executeStartVerify() {
+        async function startManualVerify() {
+            const emailInput = document.getElementById('d_email');
+            const passwordInput = document.getElementById('d_password');
+            const email = normalizeEmailInput(emailInput.value);
+            const password = passwordInput.value;
+            if (!email || !password) { showToast('请输入邮箱和密码', 'warning'); return; }
+            if (!isValidEmailInput(email)) { showToast('请输入有效的 Epic 邮箱地址', 'warning'); emailInput.focus(); return; }
+            emailInput.value = email;
+            // 人工解题由用户自己完成登录/验证码（含两步验证），不走自动路的预检弹窗。
+            await executeStartVerify(true);
+        }
+        async function executeStartVerify(manual = false) {
             const email = normalizeEmailInput(document.getElementById('d_email').value);
             const password = document.getElementById('d_password').value;
             if (!email || !password) { showToast('请输入邮箱和密码', 'warning'); return; }
@@ -642,11 +654,17 @@
             renderTerminal('> 正在提交账号并准备浏览器环境。');
             updateTaskSteps('提交账号');
             try {
-                const res = await axios.post('/api/deposit', { email, password });
+                const res = await axios.post('/api/deposit', { email, password, manual });
                 if (res.data.status !== 'queued') {
                     showToast(res.data.msg, ['busy', 'degraded'].includes(res.data.status) ? 'warning' : 'error');
                     renderTerminal(`> ${res.data.msg}`);
                     resetUI();
+                    return;
+                }
+                if (manual && res.data.manual_login_url) {
+                    document.getElementById('d_password').value = '';
+                    showToast(res.data.msg, 'success');
+                    window.location.href = res.data.manual_login_url;
                     return;
                 }
                 markDepositPrecheckConfirmed(email);
