@@ -1136,10 +1136,14 @@ class EpicAuthorization:
                 # 商店 isloggedin 只说明 store 侧 cookie 还在；www 账户会话可能已失效。
                 # 2026-11-13 线上约 40 个账号如此：判“已登录”后点 Get 被跳到
                 # id/login?purchaseIntentId=… 要求重新输入密码，结账界面永不出现。
+                # 2026-12-17 用户决定改走商店登录态直接领取：完整登录必撞
+                # hCaptcha 门禁（自动解题被拒），商店态直接领至少有一线机会；
+                # 若结账仍跳密码页，本次领取失败、不自动重试。
                 if await self._www_session_valid():
                     logger.success("✅ Epic Games 已登录")
-                    return ErrorType.SUCCESS
-                logger.warning("商店显示已登录但 www 账户会话已失效，执行完整登录")
+                else:
+                    logger.warning("商店已登录但 www 会话失效，按商店登录态直接领取")
+                return ErrorType.SUCCESS
 
             # 执行登录
             login_result = await self._login()
