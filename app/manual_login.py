@@ -149,7 +149,23 @@ async def _human_click(page, x: float, y: float) -> None:
 async def apply_command(page, command: dict) -> str | None:
     """执行一条控制命令；返回 'success'/'cancelled' 表示会话结束。"""
     kind = command.get("type")
-    if kind == "click":
+    if kind == "move":
+        # 实时鼠标流：用户在远程画面上的真实移动轨迹原样传进来，
+        # Turnstile 看到的是真人手部轨迹而非合成点击。
+        x, y = float(command.get("x", 0)), float(command.get("y", 0))
+        await page.mouse.move(x, y)
+        _last_mouse["x"], _last_mouse["y"] = x, y
+    elif kind == "down":
+        x, y = float(command.get("x", 0)), float(command.get("y", 0))
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        _last_mouse["x"], _last_mouse["y"] = x, y
+    elif kind == "up":
+        x, y = float(command.get("x", 0)), float(command.get("y", 0))
+        await page.mouse.move(x, y)
+        await page.mouse.up()
+        _last_mouse["x"], _last_mouse["y"] = x, y
+    elif kind == "click":
         await _human_click(page, float(command.get("x", 0)), float(command.get("y", 0)))
     elif kind == "drag":
         await page.mouse.move(float(command.get("x", 0)), float(command.get("y", 0)))
@@ -228,6 +244,9 @@ async def main() -> int:
                     break
                 try:
                     command = json.loads(raw)
+                    # 移动流积压时丢弃过期移动点，只保留最新轨迹，避免延迟滚雪球。
+                    if command.get("type") == "move" and r.llen(key("control")) > 30:
+                        continue
                     outcome = await apply_command(page, command)
                     if outcome:
                         result = outcome

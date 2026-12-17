@@ -40,7 +40,7 @@
     <button class="primary" onclick="sendFinish()">完成并保存</button>
     <button class="danger" onclick="sendCancel()">取消会话</button>
   </div>
-  <p class="foot">提示：在画面上单击进行点选，按住并拖动完成拖拽题。本页面地址包含一次性会话 ID，请勿转发。</p>
+  <p class="foot">提示：你的鼠标移动和点击会实时传进远程浏览器，像本地操作一样点选、拖拽即可。本页面地址包含一次性会话 ID，请勿转发。</p>
 </div>
 <script>
   const SESSION = {{ session_id|tojson }};
@@ -65,28 +65,45 @@
       body: JSON.stringify(payload)
     });
   }
+  let lastMoveSent = 0;
+  let pendingMove = null;
+  let moveTimer = null;
+  function sendMove(point) {
+    // 实时传鼠标移动：节流 40ms，尾随补发最后一点，轨迹不断线。
+    const now = Date.now();
+    if (now - lastMoveSent >= 40) {
+      lastMoveSent = now;
+      postControl({type: 'move', x: point.x, y: point.y});
+    } else {
+      pendingMove = point;
+      if (!moveTimer) {
+        moveTimer = setTimeout(() => {
+          moveTimer = null;
+          if (pendingMove) {
+            lastMoveSent = Date.now();
+            postControl({type: 'move', x: pendingMove.x, y: pendingMove.y});
+            pendingMove = null;
+          }
+        }, 40);
+      }
+    }
+  }
+  screen.addEventListener('pointermove', event => {
+    sendMove(scalePoint(event));
+  });
   screen.addEventListener('pointerdown', event => {
     event.preventDefault();
-    pointerStart = scalePoint(event);
-    dragging = true;
-    suppressClick = false;
-    screen.setPointerCapture(event.pointerId);
-  });
-  screen.addEventListener('pointermove', event => {
-    if (!dragging || !pointerStart) return;
     const point = scalePoint(event);
-    if (Math.abs(point.x - pointerStart.x) > 4 || Math.abs(point.y - pointerStart.y) > 4) suppressClick = true;
+    screen.setPointerCapture(event.pointerId);
+    postControl({type: 'down', x: point.x, y: point.y});
   });
-  screen.addEventListener('pointerup', async event => {
-    if (!dragging || !pointerStart) return;
-    dragging = false;
-    const end = scalePoint(event);
-    if (suppressClick) {
-      await postControl({type: 'drag', x: pointerStart.x, y: pointerStart.y, x2: end.x, y2: end.y});
-    } else {
-      await postControl({type: 'click', x: end.x, y: end.y});
-    }
-    pointerStart = null;
+  screen.addEventListener('pointerup', event => {
+    const point = scalePoint(event);
+    postControl({type: 'up', x: point.x, y: point.y});
+  });
+  screen.addEventListener('pointercancel', event => {
+    const point = scalePoint(event);
+    postControl({type: 'up', x: point.x, y: point.y});
   });
   function sendType() {
     const input = document.getElementById('text');
