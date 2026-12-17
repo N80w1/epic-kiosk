@@ -32,8 +32,8 @@ from settings import settings
 # 与 app/services/epic_games_service.py 的 URL_LOGIN 保持一致；
 # 不直接 import services，避免把领取/解题整套依赖拖进人工会话进程。
 URL_LOGIN = (
-    "https://www.epicgames.com/id/login?lang=en-US&noHostRedirect=true"
-    "&redirectUrl=https://store.epicgames.com/en-US/free-games"
+    "https://www.epicgames.com/id/login?lang=zh-CN&noHostRedirect=true"
+    "&redirectUrl=https://store.epicgames.com/zh-CN/free-games"
 )
 
 SESSION_ID = os.getenv("MANUAL_LOGIN_SESSION_ID", "")
@@ -115,11 +115,42 @@ async def is_logged_in(page) -> bool:
     return False
 
 
+_last_mouse = {"x": 640.0, "y": 360.0}
+
+
+async def _human_click(page, x: float, y: float) -> None:
+    """模拟真人点击：分步移动轨迹 + 按压停留。
+
+    坐标瞬移+瞬间按下会被 Cloudflare Turnstile 判定为机器人，
+    勾选框点了没反应（2026-12-17 实测）。
+    """
+    import random
+
+    start_x, start_y = _last_mouse["x"], _last_mouse["y"]
+    steps = random.randint(12, 24)
+    for i in range(1, steps + 1):
+        t = i / steps
+        # ease-out + 轻微弧线偏移，避免直线匀速
+        ease = 1 - (1 - t) ** 2
+        arc = random.uniform(-6, 6) * (1 - abs(t - 0.5) * 2)
+        await page.mouse.move(
+            start_x + (x - start_x) * ease + arc,
+            start_y + (y - start_y) * ease + arc * 0.6,
+        )
+        await asyncio.sleep(random.uniform(0.008, 0.025))
+    await page.mouse.move(x, y)
+    await asyncio.sleep(random.uniform(0.05, 0.15))
+    await page.mouse.down()
+    await asyncio.sleep(random.uniform(0.06, 0.14))
+    await page.mouse.up()
+    _last_mouse["x"], _last_mouse["y"] = x, y
+
+
 async def apply_command(page, command: dict) -> str | None:
     """执行一条控制命令；返回 'success'/'cancelled' 表示会话结束。"""
     kind = command.get("type")
     if kind == "click":
-        await page.mouse.click(float(command.get("x", 0)), float(command.get("y", 0)))
+        await _human_click(page, float(command.get("x", 0)), float(command.get("y", 0)))
     elif kind == "drag":
         await page.mouse.move(float(command.get("x", 0)), float(command.get("y", 0)))
         await page.mouse.down()
@@ -167,19 +198,19 @@ async def main() -> int:
     password = read_password()
     set_status("starting", "正在启动远程登录浏览器...")
 
-    # 与 deploy.py 一致：走代理时按出口 IP 对齐时区/语言/经纬度，
-    # 指纹与出口不匹配会推高验证码难度。盒上 EPIC_ENABLE_GEOIP=1 已开启。
-    enable_geoip = os.getenv("EPIC_ENABLE_GEOIP", "0") == "1"
-
+    # 人工会话给真人看：强制中文界面，不用 geoip 按出口 IP 对齐语言
+    # （出口在日本时页面变日文，用户没法操作）。时区/语言与出口不一致
+    # 对自动解题是减分项，但人工点选时真人行为本身就是最强信号。
     result = "expired"
     async with AsyncCamoufox(
         persistent_context=True,
         user_data_dir=settings.user_data_dir,
         screen=Screen(max_width=1920, max_height=1080, min_height=1080, min_width=1920),
-        humanize=0.2,
+        humanize=True,
         headless=True,
         proxy=proxy_config(),
-        geoip=enable_geoip,
+        geoip=False,
+        locale="zh-CN",
     ) as browser:
         page = browser.pages[0] if browser.pages else await browser.new_page()
         await page.set_viewport_size({"width": 1280, "height": 720})
